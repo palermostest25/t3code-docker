@@ -34,6 +34,6 @@ Run the following in the deployment directory.
 | Restart | `docker compose restart` |
 | Stop and retain data | `docker compose down` |
 
-Use **Setup → Updates** in T3 for runtime and tool updates. To update the Docker image, back up the home and services volumes and workspace, change `T3_IMAGE_VERSION` in `.env`, then run `docker compose pull && docker compose up -d`. Run `docker compose exec -T -e SELF_TEST=1 access node /app/access.mjs` to check the new image's native browser session.
+Use **Setup → Updates** in T3 for runtime and tool updates. To update the Docker image, back up the home and services volumes and workspace, change `T3_IMAGE_VERSION` in `.env`, then run `docker compose pull --ignore-buildable && docker compose up -d --build`. Run `docker compose exec -T -e SELF_TEST=1 access node /app/access.mjs` to check the new image's native browser session.
 
 For the existing Debian CT 137 installation, use the [migration installer](../denby/README.md) with rollback.

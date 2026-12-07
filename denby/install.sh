@@ -16,6 +16,11 @@ dc() (
   cd -- "$root"
   docker compose --env-file "$root/.env" "$@"
 )
+build_sudo_image() {
+  if [[ -f $root/compose.override.yaml ]] && grep -q '    image: .*sudo:local' "$root/compose.override.yaml"; then
+    dc build t3
+  fi
+}
 stockctl() {
   if [[ $stock_scope == user ]]; then
     local runtime=/run/user/$(id -u t3dev)
@@ -86,6 +91,7 @@ rollback_image() {
   fi
   cp "$upgrade_state/env" "$root/.env.next" &&
     mv "$root/.env.next" "$root/.env" &&
+    build_sudo_image &&
     dc up -d || return 1
   mv "$upgrade_state" "$root/image-failed-$(date +%s)"
 }
@@ -128,6 +134,7 @@ case ${1:-install} in
     mv "$pending" "$upgrade_state"
     trap 'result=$?; if (( result != 0 )); then rollback_image || printf "Recovery required: run %s/install.sh rollback-image\n" "$root" >&2; fi' EXIT
     set_config T3_IMAGE "$candidate"
+    build_sudo_image
     dc up -d --pull never
     check_stack
     check_listener http://127.0.0.1:80/
@@ -198,6 +205,9 @@ printf '%s\n' "T3_IMAGE=$image" "T3_UID=$uid" "T3_GID=$gid" \
   "T3_SETUP_KEY=$(openssl rand -hex 32)" 'T3_BIND=127.0.0.1' 'T3_PORT=18080' \
   "ACCESS_TEAM=$team" "ACCESS_AUD=$audience" "ACCESS_EMAILS=$emails" > "$root/.env"
 dc config -q
+if [[ ${T3_ALLOW_SUDO:-0} == 1 ]]; then
+  bash "$src/../access/permissions.sh" --sudo --prepare "$root"
+fi
 # Prove Docker can start a container on this LXC before stopping stock T3.
 docker run --rm --network none --entrypoint node node:24-bookworm-slim --version
 curl --proto '=https' --max-time 10 -fsS "https://$team.cloudflareaccess.com/cdn-cgi/access/certs" > /dev/null

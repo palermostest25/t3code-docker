@@ -72,6 +72,7 @@ jobs:
             echo "T3_UID=$(id -u)"
             echo "T3_GID=$(id -g)"
             echo 'T3_ALLOW_SUDO=1'
+            echo 'T3_PREINSTALL=none'
             echo "T3_SETUP_KEY=$(openssl rand -hex 32)"
             echo "ACCESS_AUD=$(openssl rand -hex 32)"
             echo 'ACCESS_TEAM=fixture'
@@ -79,7 +80,8 @@ jobs:
             echo 'T3_PORT=18080'
             echo 'T3_BIND=127.0.0.1'
           } > .env
-          printf 'services:\n  t3:\n    environment:\n      T3_PREINSTALL: none\n' > compose.override.yaml
+          sudo bash ../access/permissions.sh --sudo --prepare "$PWD"
+          sudo chown "$(id -u):$(id -g)" compose.override.yaml .t3-permissions-build
           docker compose up -d
           for run in {1..25}; do
             if docker compose exec -T -e TEST_DOMAIN access node --input-type=module -e '

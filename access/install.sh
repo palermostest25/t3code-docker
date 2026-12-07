@@ -98,7 +98,10 @@ compose() (
   docker compose --project-directory "$destination" --env-file "$destination/.env" -f "$destination/compose.yaml" "$@"
 )
 compose config --quiet
-compose pull
+if [[ $sudo_access == 1 ]]; then
+  bash "$source_dir/permissions.sh" --sudo --prepare "$destination"
+fi
+compose pull --ignore-buildable
 if ! compose up -d; then
   compose down
   fail "Could not start Docker Compose. Configuration is in $destination."
