@@ -12,7 +12,10 @@ state=$root/migration-state
 upgrade_state=$root/image-upgrade
 
 fail() { printf 'T3 migration: %s\n' "$*" >&2; exit 1; }
-dc() { docker compose --project-directory "$root" --env-file "$root/.env" -f "$root/compose.yaml" "$@"; }
+dc() (
+  cd -- "$root"
+  docker compose --env-file "$root/.env" "$@"
+)
 stockctl() {
   if [[ $stock_scope == user ]]; then
     local runtime=/run/user/$(id -u t3dev)
@@ -182,6 +185,7 @@ docker_helper=$src/../access/docker.sh
 # shellcheck source=../access/docker.sh
 source "$docker_helper"
 setup_docker rsync
+[[ ${T3_ALLOW_SUDO:-0} == 0 || ${T3_ALLOW_SUDO:-0} == 1 ]] || fail 'T3_ALLOW_SUDO must be 0 or 1.'
 image=$(pin_image "$stable_image") || fail "Could not pin $stable_image."
 docker pull node:24-bookworm-slim
 install -m 0755 "$src/install.sh" "$root/install.sh"
@@ -190,6 +194,7 @@ install -m 0600 "$src/compose.yaml" "$root/compose.yaml"
 printf '%s\n' "$enabled" > "$root/stock-enabled"
 printf '%s\n' "$stock_scope" > "$root/stock-scope"
 printf '%s\n' "T3_IMAGE=$image" "T3_UID=$uid" "T3_GID=$gid" \
+  "T3_ALLOW_SUDO=${T3_ALLOW_SUDO:-0}" \
   "T3_SETUP_KEY=$(openssl rand -hex 32)" 'T3_BIND=127.0.0.1' 'T3_PORT=18080' \
   "ACCESS_TEAM=$team" "ACCESS_AUD=$audience" "ACCESS_EMAILS=$emails" > "$root/.env"
 dc config -q

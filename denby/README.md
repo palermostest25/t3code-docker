@@ -34,6 +34,8 @@ Rollback reopens the untouched stock data as of migration. Work done afterward s
 
 ## Updates
 
+For an existing migration, run `bash access/permissions.sh --sudo` from the checkout to apply `NET_RAW` and enable passwordless sudo inside T3. This recreates the T3 container, so finish active turns first. New migrations can set `T3_ALLOW_SUDO=1` when running the installer. Use `--no-sudo` to disable the override.
+
 - **T3 runtime, providers and tools:** Use the upstream **Setup → Updates** page. It retains Stable and Nightly, verifies release packages and supports rollback for a failed T3 runtime startup. Leave automatic runtime installs off if you prefer to validate a new build during a maintenance window.
 - **Docker wrapper:** Run `/opt/denby-t3/install.sh update-image VERSION` with a published dizys release number. The command pins the upstream image by digest, snapshots the active home while stopped, and rolls back image and home if the signing-key and native session checks fail. Recheck Google sign-in, Setup and a gateway from a clean browser after each update. `/opt/denby-t3/install.sh rollback-image` recovers an interrupted image update while its journal is present.
 - **Fork:** GitHub's normal **Sync fork** action can update `main`. The deployment lives under `denby/` on the `denby-access` branch and runs the published upstream image. Updating either T3 or the Docker image requires no rebuild of the fork. If the native auth contract changes, adjust the proxy and run the integration test before deploying it.

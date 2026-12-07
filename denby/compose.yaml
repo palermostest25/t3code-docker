@@ -9,6 +9,7 @@ x-service: &service
 services:
   t3:
     <<: *service
+    cap_add: [NET_RAW]
     image: ${T3_IMAGE:?Set the upstream image}
     environment:
       PUID: ${T3_UID:?Set the stock UID}
@@ -20,6 +21,7 @@ services:
       T3_SETUP_KEY: ${T3_SETUP_KEY:?Set the setup key}
       T3_SETUP_ACCEPT_T3_SESSIONS: '1'
       T3_PREINSTALL: all
+      T3_ALLOW_SUDO: ${T3_ALLOW_SUDO:-0}
       T3_AUTO_ADD_PROJECTS: '0'
       T3_PERSIST_AGENT_CREDENTIALS: '1'
     volumes:

@@ -23,6 +23,8 @@ The deployment keeps its workspace on the host and its T3 state, tools and optio
 
 ## Manage the deployment
 
+The T3 service has `NET_RAW` for raw sockets. To let agents run local admin commands, set `T3_ALLOW_SUDO=1` for a new install, or run `bash access/permissions.sh --sudo /opt/t3code-access` from the checkout for an existing deployment. It recreates T3 and may interrupt active turns. Use `--no-sudo` to disable passwordless sudo again. This grants root inside the T3 container. Mac access is configured on the Mac.
+
 Run the following in the deployment directory.
 
 | Task | Command |

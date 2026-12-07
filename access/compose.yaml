@@ -11,6 +11,7 @@ x-service: &service
 services:
   t3:
     <<: *service
+    cap_add: [NET_RAW]
     image: ghcr.io/dizys/t3code-docker:${T3_IMAGE_VERSION:-0.28.15}-browser
     environment:
       PUID: ${T3_UID:-1000}
@@ -21,6 +22,7 @@ services:
       T3_SETUP_KEY: ${T3_SETUP_KEY:?Set the setup key}
       T3_SETUP_ACCEPT_T3_SESSIONS: '1'
       T3_PREINSTALL: ${T3_PREINSTALL:-all}
+      T3_ALLOW_SUDO: ${T3_ALLOW_SUDO:-0}
       T3_PERSIST_AGENT_CREDENTIALS: '1'
     volumes:
       - home:/home/t3

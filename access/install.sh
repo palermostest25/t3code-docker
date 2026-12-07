@@ -11,7 +11,7 @@ if [[ ${1:-} == --help ]]; then
     'Use --fresh for a new instance or --migrate for the stock CT 137 installation.' \
     'With no arguments, it offers migration if the stock t3dev state is present.' \
     'Inputs: T3_DOMAIN, ACCESS_TEAM, ACCESS_AUD, ACCESS_EMAILS.' \
-    'Optional: T3_ACCESS_INSTALL_DIR, T3_BIND, T3_PORT, T3_UID, T3_GID, T3_IMAGE_VERSION.'
+    'Optional: T3_ACCESS_INSTALL_DIR, T3_BIND, T3_PORT, T3_UID, T3_GID, T3_IMAGE_VERSION, T3_ALLOW_SUDO.'
   exit
 fi
 [[ $EUID == 0 ]] || fail 'Run this installer as root. It writes the deployment under /opt by default.'
@@ -54,6 +54,7 @@ port=${T3_PORT:-8080}
 uid=${T3_UID:-${SUDO_UID:-1000}}
 gid=${T3_GID:-${SUDO_GID:-1000}}
 version=${T3_IMAGE_VERSION:-0.28.15}
+sudo_access=${T3_ALLOW_SUDO:-0}
 [[ $domain =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$ ]] ||
   fail 'Enter the public hostname without https://, a port or a path.'
 [[ $team =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $audience =~ ^[a-f0-9]{64}$ &&
@@ -63,6 +64,7 @@ version=${T3_IMAGE_VERSION:-0.28.15}
   (( 10#$port >= 1 && 10#$port <= 65535 )) || fail 'Set a valid IPv4 bind address and port.'
 [[ $uid =~ ^[1-9][0-9]{0,9}$ && $gid =~ ^[1-9][0-9]{0,9}$ &&
    $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid user ID, group ID or upstream Docker version.'
+[[ $sudo_access == 0 || $sudo_access == 1 ]] || fail 'T3_ALLOW_SUDO must be 0 or 1.'
 
 # shellcheck source=docker.sh
 source "$source_dir/docker.sh"
@@ -87,11 +89,12 @@ install -d -m 0755 -o "$uid" -g "$gid" "$destination/workspace"
 printf '%s\n' "COMPOSE_PROJECT_NAME=t3code-access-${project_hash:0:12}" \
   "T3_DOMAIN=$domain" "ACCESS_TEAM=$team" "ACCESS_AUD=$audience" \
   "ACCESS_EMAILS=$emails" "T3_BIND=$bind" "T3_PORT=$port" "T3_UID=$uid" "T3_GID=$gid" \
-  "T3_IMAGE_VERSION=$version" "T3_SETUP_KEY=$(openssl rand -hex 32)" > "$destination/.env"
+  "T3_IMAGE_VERSION=$version" "T3_ALLOW_SUDO=$sudo_access" \
+  "T3_SETUP_KEY=$(openssl rand -hex 32)" > "$destination/.env"
 
 compose() (
   unset COMPOSE_PROJECT_NAME T3_DOMAIN ACCESS_TEAM ACCESS_AUD ACCESS_EMAILS \
-    T3_BIND T3_PORT T3_UID T3_GID T3_IMAGE_VERSION T3_SETUP_KEY
+    T3_BIND T3_PORT T3_UID T3_GID T3_IMAGE_VERSION T3_ALLOW_SUDO T3_SETUP_KEY
   docker compose --project-directory "$destination" --env-file "$destination/.env" -f "$destination/compose.yaml" "$@"
 )
 compose config --quiet
