@@ -5,6 +5,7 @@ umask 077
 root=/opt/denby-t3
 old_home=/home/t3dev
 old_unit=t3code.service
+stock_scope=system
 stable_image=ghcr.io/dizys/t3code-docker:0.28.15-browser
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 state=$root/migration-state
@@ -12,6 +13,15 @@ upgrade_state=$root/image-upgrade
 
 fail() { printf 'T3 migration: %s\n' "$*" >&2; exit 1; }
 dc() { docker compose --project-directory "$root" --env-file "$root/.env" -f "$root/compose.yaml" "$@"; }
+stockctl() {
+  if [[ $stock_scope == user ]]; then
+    local runtime=/run/user/$(id -u t3dev)
+    runuser -u t3dev -- env "XDG_RUNTIME_DIR=$runtime" \
+      "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" systemctl --user "$@"
+  else
+    systemctl "$@"
+  fi
+}
 mark() {
   printf '%s\n' "$1" > "$state.tmp"
   mv -f "$state.tmp" "$state"
@@ -56,9 +66,9 @@ rollback_stock() {
     dc down || return 1
   fi
   if [[ $(cat "$root/stock-enabled") == enabled ]]; then
-    systemctl enable "$old_unit" || return 1
+    stockctl enable "$old_unit" || return 1
   fi
-  systemctl start "$old_unit" || return 1
+  stockctl start "$old_unit" || return 1
   mark rolled-back
   printf 'Stock T3 is running. The Docker copy and backups are in %s.\n' "$root"
 }
@@ -105,6 +115,10 @@ case ${1:-install} in
   rollback)
     [[ -f $state && -f $root/stock-enabled ]] || fail 'No migration to roll back.'
     [[ ! -d $upgrade_state ]] || fail 'Recover the pending image update first.'
+    if [[ -f $root/stock-scope ]]; then
+      stock_scope=$(cat "$root/stock-scope")
+      [[ $stock_scope == system || $stock_scope == user ]] || fail 'Invalid saved stock service scope.'
+    fi
     rollback_stock
     exit
     ;;
@@ -149,16 +163,30 @@ esac
 source /etc/os-release
 [[ $ID == debian && $VERSION_CODENAME =~ ^[a-z]+$ ]] || fail 'This installer targets Debian.'
 [[ $(getent passwd t3dev | cut -d: -f6) == "$old_home" ]] || fail 'The stock t3dev home differs from the expected layout.'
-[[ -d $old_home/.t3 && ! -L $old_home && ! -L $old_home/.t3 &&
-   -d $old_home/projects && ! -L $old_home/projects &&
-   -d $old_home/worktrees && ! -L $old_home/worktrees ]] || fail 'Stock state, projects or worktrees differ from the expected layout.'
-[[ $(systemctl show -p User --value "$old_unit") == t3dev ]] || fail 'Expected stock t3code.service running as t3dev.'
-systemctl is-active --quiet "$old_unit" || fail 'Stock T3 service must be running before migration.'
-enabled=$(systemctl is-enabled "$old_unit" 2>/dev/null || true)
-[[ $enabled == enabled || $enabled == disabled ]] || fail 'Unexpected stock service enablement.'
+[[ -d $old_home/.t3 && ! -L $old_home && ! -L $old_home/.t3 ]] ||
+  fail "Expected a real T3 state directory at $old_home/.t3."
+for folder in projects worktrees; do
+  path=$old_home/$folder
+  if [[ -L $path || ( -e $path && ! -d $path ) ]]; then
+    fail "$path is a symlink or a non-directory. Its data and mount layout need review before migration."
+  fi
+done
 uid=$(id -u t3dev)
 gid=$(id -g t3dev)
 [[ $uid != 0 && $gid != 0 ]] || fail 'Expected a non-root stock account.'
+if systemctl is-active --quiet "$old_unit"; then
+  [[ $(systemctl show -p User --value "$old_unit") == t3dev ]] ||
+    fail 'The active system t3code.service must run as t3dev.'
+  if (stock_scope=user; stockctl is-active --quiet "$old_unit" 2>/dev/null); then
+    fail 'Both system and t3dev user T3 services are running. Identify the port 80 listener before migrating.'
+  fi
+else
+  stock_scope=user
+  stockctl is-active --quiet "$old_unit" 2>/dev/null ||
+    fail 'No active t3code.service found in the system or t3dev user manager.'
+fi
+enabled=$(stockctl is-enabled "$old_unit" 2>/dev/null || true)
+[[ $enabled == enabled || $enabled == disabled ]] || fail "Unexpected $stock_scope stock service enablement: $enabled."
 [[ -r $src/compose.yaml && -r $src/access.mjs ]] || fail 'Download the complete installer directory.'
 
 printf 'Cloudflare Access must protect https://t3.denby.dev with Google and an email allow policy.\n'
@@ -176,6 +204,7 @@ install -m 0755 "$src/install.sh" "$root/install.sh"
 install -m 0644 "$src/access.mjs" "$root/access.mjs"
 install -m 0600 "$src/compose.yaml" "$root/compose.yaml"
 printf '%s\n' "$enabled" > "$root/stock-enabled"
+printf '%s\n' "$stock_scope" > "$root/stock-scope"
 printf '%s\n' "T3_IMAGE=$image" "T3_UID=$uid" "T3_GID=$gid" \
   "T3_SETUP_KEY=$(openssl rand -hex 32)" 'T3_BIND=127.0.0.1' 'T3_PORT=18080' \
   "ACCESS_TEAM=$team" "ACCESS_AUD=$audience" "ACCESS_EMAILS=$emails" > "$root/.env"
@@ -187,21 +216,26 @@ curl --proto '=https' --max-time 10 -fsS "https://$team.cloudflareaccess.com/cdn
 # Keep the original home untouched. Clone it only after every T3 writer has stopped.
 backup=$root/stock-backup-$(date +%s)
 install -d -m 0700 "$backup"
-systemctl cat "$old_unit" > "$backup/t3code.service.txt"
-systemctl show -p FragmentPath -p DropInPaths "$old_unit" > "$backup/systemd-paths.txt"
+stockctl cat "$old_unit" > "$backup/t3code.service.txt"
+stockctl show -p FragmentPath -p DropInPaths "$old_unit" > "$backup/systemd-paths.txt"
 mark cutting-over
 trap 'result=$?; if (( result != 0 )); then rollback_stock || printf "Recovery required: run %s/install.sh rollback\n" "$root" >&2; fi' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-systemctl stop "$old_unit"
+stockctl stop "$old_unit"
 tar --sparse --acls --xattrs --numeric-owner -C /home -czf "$backup/t3dev.tar.gz.partial" t3dev
 tar -tzf "$backup/t3dev.tar.gz.partial" > /dev/null
 mv "$backup/t3dev.tar.gz.partial" "$backup/t3dev.tar.gz"
 rsync -aHAX --numeric-ids "$old_home/" "$root/home/"
+for folder in projects worktrees; do
+  if [[ ! -d $root/home/$folder ]]; then
+    install -d -m 0755 -o "$uid" -g "$gid" "$root/home/$folder"
+  fi
+done
 dc up -d --pull never
 check_listener http://127.0.0.1:18080/
 check_stack
-systemctl disable "$old_unit"
+stockctl disable "$old_unit"
 set_config T3_BIND 0.0.0.0
 set_config T3_PORT 80
 dc up -d --no-deps --pull never access
