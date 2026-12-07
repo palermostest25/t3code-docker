@@ -7,21 +7,35 @@ source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 destination=${T3_ACCESS_INSTALL_DIR:-/opt/t3code-access}
 
 if [[ ${1:-} == --help ]]; then
-  printf '%s\n' 'Install T3 Code with Cloudflare Access on a Linux host with Docker Compose.' \
-    'Run the script with no arguments. It prompts for any missing Access settings.' \
+  printf '%s\n' 'Install T3 Code with Cloudflare Access and bootstrap Docker on Debian or Ubuntu.' \
+    'Use --fresh for a new instance or --migrate for the stock CT 137 installation.' \
+    'With no arguments, it offers migration if the stock t3dev state is present.' \
     'Inputs: T3_DOMAIN, ACCESS_TEAM, ACCESS_AUD, ACCESS_EMAILS.' \
     'Optional: T3_ACCESS_INSTALL_DIR, T3_BIND, T3_PORT, T3_UID, T3_GID, T3_IMAGE_VERSION.'
   exit
 fi
-[[ $# == 0 ]] || fail 'Use --help for supported settings.'
 [[ $EUID == 0 ]] || fail 'Run this installer as root. It writes the deployment under /opt by default.'
+case ${1:-auto} in
+  auto|--fresh|--migrate) mode=${1:-auto} ;;
+  *) fail 'Use --help for supported settings.' ;;
+esac
+[[ $# -le 1 ]] || fail 'Use --help for supported settings.'
+if [[ $mode == auto && -d /home/t3dev/.t3 ]]; then
+  printf '%s\n' 'Found existing stock T3 state at /home/t3dev/.t3.'
+  printf '%s\n' 'Enter migrate for the CT 137 backup-and-migrate install, or fresh for a separate instance.'
+  read -r -p 'Install mode: ' choice </dev/tty ||
+    fail 'Pass --migrate or --fresh to choose an installation mode.'
+  case $choice in
+    migrate) mode=--migrate ;;
+    fresh) mode=--fresh ;;
+    *) fail 'Choose migrate or fresh.' ;;
+  esac
+fi
+if [[ $mode == --migrate ]]; then
+  exec bash "$source_dir/../denby/install.sh"
+fi
 [[ $destination == /* && $destination != / && ! -L $destination ]] || fail 'Use an absolute, non-symlink install directory.'
-for program in curl docker flock openssl; do
-  command -v "$program" >/dev/null || fail "Install $program first."
-done
-docker compose version >/dev/null || fail 'Install the Docker Compose plugin.'
-docker info >/dev/null || fail 'Start Docker before running this installer.'
-[[ -r $source_dir/compose.yaml && -r $source_dir/../denby/access.mjs ]] ||
+[[ -r $source_dir/compose.yaml && -r $source_dir/../denby/access.mjs && -r $source_dir/docker.sh ]] ||
   fail 'Run this script from the access directory in the complete repository checkout.'
 
 domain=${T3_DOMAIN:-}
@@ -49,6 +63,10 @@ version=${T3_IMAGE_VERSION:-0.28.15}
   (( 10#$port >= 1 && 10#$port <= 65535 )) || fail 'Set a valid IPv4 bind address and port.'
 [[ $uid =~ ^[1-9][0-9]{0,9}$ && $gid =~ ^[1-9][0-9]{0,9}$ &&
    $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid user ID, group ID or upstream Docker version.'
+
+# shellcheck source=docker.sh
+source "$source_dir/docker.sh"
+setup_docker
 
 # Check the Cloudflare team before starting a new local deployment.
 curl --proto '=https' --max-time 10 -fsS "https://$team.cloudflareaccess.com/cdn-cgi/access/certs" >/dev/null

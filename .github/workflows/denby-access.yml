@@ -12,6 +12,21 @@ on:
 permissions:
   contents: read
 jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Docker Engine and Compose in a clean Debian container
+        run: |
+          docker run --rm -v "$PWD/access/docker.sh:/installer/docker.sh:ro" debian:bookworm-slim bash -euc '
+            set -o pipefail
+            fail() { printf "%s\n" "$*" >&2; exit 1; }
+            source /installer/docker.sh
+            install_docker_packages
+            docker --version
+            docker compose version
+          '
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -28,6 +43,7 @@ jobs:
         run: |
           bash -n install.sh
           bash -n ../access/install.sh
+          bash -n ../access/docker.sh
           python3 test-installer.py
           python3 ../access/test-installer.py
           node --input-type=module -e 'console.log(await (await import("./test.mjs")).run())'

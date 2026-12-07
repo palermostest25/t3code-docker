@@ -1,6 +1,6 @@
 # Install T3 Code with Cloudflare Access
 
-Use this installer for a fresh Linux host with Docker Engine, Docker Compose, curl, OpenSSL and Git. It runs the full upstream T3 Code Docker image and a small authentication proxy. Cloudflare can present Google login, then the proxy creates a normal T3 browser session automatically.
+Run this installer on Debian or Ubuntu with Git. It installs Docker Engine and Compose when needed, then starts the full upstream T3 Code Docker image and its authentication proxy. Other Linux distributions can run it with Docker Engine, Compose, curl and OpenSSL already installed. Cloudflare can present Google login, then the proxy creates a normal T3 browser session automatically.
 
 ## Set up the hostname
 
@@ -11,7 +11,7 @@ Use this installer for a fresh Linux host with Docker Engine, Docker Compose, cu
 
 ## Install
 
-Run as root on the Docker host. The script prompts for the hostname, Cloudflare team name, AUD tag, and email list.
+Run as root on the Docker host. The script prompts for the hostname, Cloudflare team name, AUD tag, and email list. If it finds stock T3 data under `/home/t3dev/.t3`, it asks whether to migrate CT 137 or make a fresh instance. Pass `--fresh` or `--migrate` to select explicitly.
 
 ```sh
 bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"\$d\"" EXIT; git clone -q --depth 1 -b denby-access https://github.com/palermostest25/t3code-docker.git "$d"; bash "$d/access/install.sh"'

@@ -86,26 +86,6 @@ rollback_image() {
     dc up -d || return 1
   mv "$upgrade_state" "$root/image-failed-$(date +%s)"
 }
-setup_docker() {
-  apt-get update
-  apt-get install -y ca-certificates curl rsync openssl util-linux
-  if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-    install -d -m 0755 /etc/apt/keyrings
-    curl --proto '=https' -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/denby-docker.asc
-    chmod 0644 /etc/apt/keyrings/denby-docker.asc
-    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/denby-docker.asc] https://download.docker.com/linux/debian %s stable\n' \
-      "$(dpkg --print-architecture)" "$VERSION_CODENAME" > /etc/apt/sources.list.d/denby-docker.list
-    apt-get update
-    if command -v docker >/dev/null; then
-      apt-get install -y docker-compose-plugin
-    else
-      apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-    fi
-  fi
-  systemctl enable --now docker
-  docker info >/dev/null || fail 'Docker cannot start in this LXC. Check the Proxmox nesting and keyctl settings.'
-}
-
 [[ $EUID == 0 ]] || fail 'Run as root inside CT 137.'
 install -d -m 0700 "$root"
 exec 9>"$root/lock"
@@ -197,7 +177,11 @@ read -r -p 'Allowed Google email(s), comma separated without spaces: ' emails </
    $emails =~ ^[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+(,[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+)*$ ]] ||
   fail 'Invalid team name, AUD tag or email list.'
 
-setup_docker
+docker_helper=$src/../access/docker.sh
+[[ -r $docker_helper ]] || fail 'Download the complete checkout, including access/docker.sh.'
+# shellcheck source=../access/docker.sh
+source "$docker_helper"
+setup_docker rsync
 image=$(pin_image "$stable_image") || fail "Could not pin $stable_image."
 docker pull node:24-bookworm-slim
 install -m 0755 "$src/install.sh" "$root/install.sh"

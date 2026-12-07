@@ -56,6 +56,11 @@ for expected, status, scope, optional_dirs in [
         root = base / 'deployment'
         fake_bin.mkdir()
         shutil.copytree(repo, src)
+        public = repo.parent / 'access'
+        if not (public / 'docker.sh').is_file():
+            public = repo / 'public'
+        (base / 'access').mkdir()
+        shutil.copy(public / 'docker.sh', base / 'access/docker.sh')
         (old_home / '.t3').mkdir(parents=True)
         (old_home / '.t3/state.sqlite').write_text('stock-state')
         if optional_dirs:
