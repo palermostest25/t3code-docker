@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { accessServer, nativeSession, verifier } from './access.mjs';
 
@@ -95,16 +95,31 @@ export async function run({ network = true } = {}) {
     const http = 'http://127.0.0.1:' + port;
     const host = { host: 't3.denby.dev' };
     const valid = { ...host, 'cf-access-jwt-assertion': token };
-    assert.equal((await fetch(http, { headers: host })).status, 401);
-    assert.equal((await fetch(http + '/__setup/', { headers: host })).status, 401);
-    assert.equal((await fetch(http, { headers: { ...valid, host: 'wrong.test' } })).status, 403);
-    assert.equal((await fetch(http, { method: 'POST', headers: { ...valid, origin: 'https://evil.test' } })).status, 403);
-    const session = await fetch(http + '/api/auth/session', { headers: valid });
+    const httpRequest = (url, { headers, method = 'GET', body } = {}) =>
+      new Promise((resolve, reject) => {
+        const req = request(url, { headers, method }, res => {
+          const chunks = [];
+          res.on('data', chunk => chunks.push(chunk));
+          res.on('error', reject);
+          res.on('end', () => resolve(new Response(Buffer.concat(chunks), {
+            status: res.statusCode,
+            headers: Object.entries(res.headers).flatMap(([key, value]) =>
+              (Array.isArray(value) ? value : [value]).map(item => [key, item])),
+          })));
+        });
+        req.on('error', reject);
+        req.end(body);
+      });
+    assert.equal((await httpRequest(http, { headers: host })).status, 401);
+    assert.equal((await httpRequest(http + '/__setup/', { headers: host })).status, 401);
+    assert.equal((await httpRequest(http, { headers: { ...valid, host: 'wrong.test' } })).status, 403);
+    assert.equal((await httpRequest(http, { method: 'POST', headers: { ...valid, origin: 'https://evil.test' } })).status, 403);
+    const session = await httpRequest(http + '/api/auth/session', { headers: valid });
     assert.equal(session.status, 200);
     assert.match(session.headers.get('set-cookie'), /HttpOnly.*Secure/);
     assert.equal((await session.json()).authenticated, true);
 
-    const result = await fetch(http + '/__setup/passthrough?x=1', {
+    const result = await httpRequest(http + '/__setup/passthrough?x=1', {
       method: 'POST', body: 'uploaded data', headers: { ...valid, origin,
         cookie: 'CF_Authorization=private; t3_session_fixture=yes',
         'x-forwarded-proto': 'http', 'x-t3-setup-key': 'injected' },

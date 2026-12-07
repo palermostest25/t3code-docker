@@ -25,6 +25,7 @@ jobs:
           node-version: '24'
       - run: |
           bash -n install.sh
+          python3 test-installer.py
           node --input-type=module -e 'console.log(await (await import("./test.mjs")).run())'
       - name: Smoke test with the published T3 Code Docker image
         env:
@@ -62,4 +63,4 @@ jobs:
           done
           exit 1
       - if: always()
-        run: docker compose down --volumes || true
+        run: if [[ -f .env ]]; then docker compose down --volumes; fi
