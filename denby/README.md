@@ -4,6 +4,8 @@ This deployment runs the full upstream `dizys/t3code-docker` browser image along
 
 ## Cloudflare setup
 
+For the complete [Google sign-in, T3 Connect, and gateway walkthrough](../access/README.md), start with Cloudflare setup and continue here for the CT 137 cutover.
+
 1. In Cloudflare Zero Trust → Integrations → Identity providers, enable Google. Use Google's OAuth redirect URL from Cloudflare.
 2. Under Access → Applications, create a **Self-hosted** app covering the whole `t3.denby.dev` hostname, including the app's API and Setup paths. Select Google as its login method, and allow only the intended Google email addresses. Enable Instant Auth if you want the hostname to jump straight to Google. Copy the application's **AUD tag**. Use a short Cloudflare Access session duration for a shell-enabled app.
 3. Keep your existing tunnel route to the CT's HTTP port 80. Preserve the `t3.denby.dev` Host header. Configure HTTPS at Cloudflare and keep the HTTP origin on your private network. If the tunnel uses the hostname as a tunnel origin override, use the existing CT IP for the URL and set the Host override to `t3.denby.dev`.
@@ -15,7 +17,7 @@ The installer asks for the Cloudflare team slug, AUD tag and email allowlist. Go
 Run at a root shell **inside** Debian CT 137. Exit active agents before starting.
 
 ```sh
-bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"\$d\"" EXIT; git clone -q --depth 1 -b denby-access https://github.com/palermostest25/t3code-docker.git "$d"; bash "$d/denby/install.sh"'
+bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"\$d\"" EXIT; git clone -q --depth 1 -b denby-access https://github.com/palermostest25/t3code-docker.git "$d"; bash "$d/install.sh" --migrate'
 ```
 
 The installer expects a running `t3code.service` for `t3dev` and its state at `/home/t3dev/.t3`. The service can be in the system or user manager. If `projects` or `worktrees` is missing, the installer creates it in the Docker copy. It checks Docker before stopping stock T3. An unprivileged LXC typically needs Proxmox's nesting and keyctl features enabled. The installer stages the new stack on loopback and checks that a native browser session can be issued and verified before switching port 80. It also checks that unauthenticated origin requests are denied on the final port. The first run installs supported agents and toolchains in the background.

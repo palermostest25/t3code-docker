@@ -2,7 +2,7 @@ name: Denby Access smoke test
 on:
   push:
     branches: [denby-access]
-    paths: ['denby/**', 'access/**', '.github/workflows/denby-access.yml']
+    paths: ['install.sh', 'denby/**', 'access/**', '.github/workflows/denby-access.yml']
   workflow_dispatch:
     inputs:
       image:
@@ -42,6 +42,8 @@ jobs:
       - working-directory: denby
         run: |
           bash -n install.sh
+          bash -n ../install.sh
+          ../install.sh --help | grep -F -- --migrate
           bash -n ../access/install.sh
           bash -n ../access/docker.sh
           bash -n ../access/permissions.sh

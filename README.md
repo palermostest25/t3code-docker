@@ -33,9 +33,10 @@ all without a shell in the container.
 
 ## Install with Cloudflare Access
 
-Use the [public Access installer](access/README.md) for a fresh deployment on
-your own hostname with Google sign-in. For an existing Denby CT 137 deployment,
-use the [migration installer](denby/README.md).
+Follow the [setup guide](access/README.md) to configure Google sign-in through
+Cloudflare Access, connect the desktop and iOS apps through T3 Connect, and add
+CLIProxyAPI or OpenRouter. Then run [`./install.sh --fresh`](install.sh) on a
+new host or [`./install.sh --migrate`](denby/README.md) inside Denby CT 137.
 
 ## Quick start
 
