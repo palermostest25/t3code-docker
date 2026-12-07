@@ -1,0 +1,57 @@
+name: t3code-access
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  t3:
+    <<: *service
+    image: ghcr.io/dizys/t3code-docker:${T3_IMAGE_VERSION:-0.28.15}-browser
+    environment:
+      PUID: ${T3_UID:-1000}
+      PGID: ${T3_GID:-1000}
+      T3_PUBLIC_URL: https://${T3_DOMAIN:?Set the public T3 hostname}
+      T3_SINGLE_PORT: '8080'
+      T3_TRUST_PROXY_HEADERS: '1'
+      T3_SETUP_KEY: ${T3_SETUP_KEY:?Set the setup key}
+      T3_SETUP_ACCEPT_T3_SESSIONS: '1'
+      T3_PREINSTALL: ${T3_PREINSTALL:-all}
+      T3_PERSIST_AGENT_CREDENTIALS: '1'
+    volumes:
+      - home:/home/t3
+      - services:/var/lib/t3code/services
+      - ./workspace:/workspace
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    shm_size: 1gb
+    stop_grace_period: 45s
+
+  access:
+    <<: *service
+    image: node:24-bookworm-slim
+    command: [node, /app/access.mjs]
+    user: node
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [t3]
+    environment:
+      PUBLIC_ORIGIN: https://${T3_DOMAIN}
+      ACCESS_TEAM: ${ACCESS_TEAM:?Set the Cloudflare team slug}
+      ACCESS_AUD: ${ACCESS_AUD:?Set the Access application AUD tag}
+      ACCESS_EMAILS: ${ACCESS_EMAILS:?Set allowed Google emails}
+      T3_SETUP_KEY: ${T3_SETUP_KEY}
+    volumes:
+      - ./access.mjs:/app/access.mjs:ro
+    ports:
+      - "${T3_BIND:-127.0.0.1}:${T3_PORT:-8080}:8081"
+
+volumes:
+  home:
+  services:

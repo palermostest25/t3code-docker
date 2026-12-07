@@ -2,7 +2,7 @@ name: Denby Access smoke test
 on:
   push:
     branches: [denby-access]
-    paths: ['denby/**', '.github/workflows/denby-access.yml']
+    paths: ['denby/**', 'access/**', '.github/workflows/denby-access.yml']
   workflow_dispatch:
     inputs:
       image:
@@ -15,26 +15,43 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: denby
+    strategy:
+      fail-fast: false
+      matrix:
+        deployment: [denby, access]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: |
+      - working-directory: denby
+        run: |
           bash -n install.sh
+          bash -n ../access/install.sh
           python3 test-installer.py
+          python3 ../access/test-installer.py
           node --input-type=module -e 'console.log(await (await import("./test.mjs")).run())'
       - name: Smoke test with the published T3 Code Docker image
+        working-directory: ${{ matrix.deployment }}
         env:
           CANDIDATE_IMAGE: ${{ inputs.image || 'ghcr.io/dizys/t3code-docker:0.28.15-browser' }}
         run: |
           [[ $CANDIDATE_IMAGE =~ ^ghcr\.io/dizys/t3code-docker:[0-9]+\.[0-9]+\.[0-9]+-browser$ ]]
-          mkdir -p home/projects
+          domain=t3.denby.dev
+          if [[ ${{ matrix.deployment }} == access ]]; then
+            domain=tools.example.com
+            cp ../denby/access.mjs access.mjs
+            mkdir -p workspace
+          else
+            mkdir -p home/projects
+          fi
+          export TEST_DOMAIN=$domain
+          version=${CANDIDATE_IMAGE##*:}
+          version=${version%-browser}
           {
             echo "T3_IMAGE=$CANDIDATE_IMAGE"
+            echo "T3_IMAGE_VERSION=$version"
+            echo "T3_DOMAIN=$domain"
             echo "T3_UID=$(id -u)"
             echo "T3_GID=$(id -g)"
             echo "T3_SETUP_KEY=$(openssl rand -hex 32)"
@@ -47,20 +64,21 @@ jobs:
           printf 'services:\n  t3:\n    environment:\n      T3_PREINSTALL: none\n' > compose.override.yaml
           docker compose up -d
           for run in {1..25}; do
-            if docker compose exec -T access node --input-type=module -e '
+            if docker compose exec -T -e TEST_DOMAIN access node --input-type=module -e '
               import { nativeSession } from "/app/access.mjs";
-              const open = nativeSession({ upstream:"http://t3:8080", origin:"https://t3.denby.dev", setupKey:process.env.T3_SETUP_KEY });
+              const open = nativeSession({ upstream:"http://t3:8080", origin:"https://" + process.env.TEST_DOMAIN, setupKey:process.env.T3_SETUP_KEY });
               const fresh = await open();
               if (!fresh.session.authenticated || !fresh.setCookies.length) throw Error("Native session not issued");
               const cookie = fresh.setCookies.map(item => item.split(";",1)[0]).join("; ");
               const existing = await open(cookie);
               if (!existing.session.authenticated || existing.setCookies.length) throw Error("Native session not reused");
             '; then
-              test "$(curl -sS -w '%{http_code}' -o /dev/null -H 'Host: t3.denby.dev' http://127.0.0.1:18080/)" = 401
+              test "$(curl -sS -w '%{http_code}' -o /dev/null -H "Host: $domain" http://127.0.0.1:18080/)" = 401
               exit 0
             fi
             sleep 3
           done
           exit 1
       - if: always()
+        working-directory: ${{ matrix.deployment }}
         run: if [[ -f .env ]]; then docker compose down --volumes; fi

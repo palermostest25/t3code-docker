@@ -224,10 +224,11 @@ export function accessServer({ origin, upstream, authorize, ensureSession }) {
 
 if (typeof process !== 'undefined' && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { ACCESS_TEAM, ACCESS_AUD, ACCESS_EMAILS, T3_SETUP_KEY, SELF_TEST } = process.env;
-  const origin = 'https://t3.denby.dev';
+  const origin = process.env.PUBLIC_ORIGIN ?? '';
   const upstream = 'http://t3:8080';
   const emails = new Set((ACCESS_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
-  if (!/^[a-z\d](?:[a-z\d-]*[a-z\d])?$/.test(ACCESS_TEAM ?? '') ||
+  if (!/^https:\/\/(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z][a-z\d-]*$/.test(origin) ||
+      !/^[a-z\d](?:[a-z\d-]*[a-z\d])?$/.test(ACCESS_TEAM ?? '') ||
       !/^[a-f\d]{64}$/.test(ACCESS_AUD ?? '') || emails.size === 0 ||
       ![...emails].every(email => /^[^\s,@]+@[^\s,@]+$/.test(email)) ||
       !/^[a-f\d]{64}$/.test(T3_SETUP_KEY ?? '')) throw Error('Invalid Access configuration');

@@ -31,6 +31,12 @@ all without a shell in the container.
 > [!NOTE]
 > T3 Code is beta software and changes quickly, and so does this image.
 
+## Install with Cloudflare Access
+
+Use the [public Access installer](access/README.md) for a fresh deployment on
+your own hostname with Google sign-in. For an existing Denby CT 137 deployment,
+use the [migration installer](denby/README.md).
+
 ## Quick start
 
 ```bash
