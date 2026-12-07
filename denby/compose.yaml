@@ -1,0 +1,54 @@
+name: denby-t3
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+services:
+  t3:
+    <<: *service
+    image: ${T3_IMAGE:?Set the upstream image}
+    environment:
+      PUID: ${T3_UID:?Set the stock UID}
+      PGID: ${T3_GID:?Set the stock GID}
+      TZ: Australia/Perth
+      T3_PUBLIC_URL: https://t3.denby.dev
+      T3_SINGLE_PORT: '8080'
+      T3_TRUST_PROXY_HEADERS: '1'
+      T3_SETUP_KEY: ${T3_SETUP_KEY:?Set the setup key}
+      T3_SETUP_ACCEPT_T3_SESSIONS: '1'
+      T3_PREINSTALL: all
+      T3_AUTO_ADD_PROJECTS: '0'
+      T3_PERSIST_AGENT_CREDENTIALS: '1'
+    volumes:
+      - ./home:/home/t3
+      - ./home:/home/t3dev
+      - ./home/projects:/workspace
+      - services:/var/lib/t3code/services
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    shm_size: 1gb
+    stop_grace_period: 45s
+  access:
+    <<: *service
+    image: node:24-bookworm-slim
+    command: [node, /app/access.mjs]
+    user: node
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [t3]
+    environment:
+      ACCESS_TEAM: ${ACCESS_TEAM:?Set Cloudflare team}
+      ACCESS_AUD: ${ACCESS_AUD:?Set Access application AUD}
+      ACCESS_EMAILS: ${ACCESS_EMAILS:?Set allowed emails}
+      T3_SETUP_KEY: ${T3_SETUP_KEY:?Set the setup key}
+    volumes:
+      - ./access.mjs:/app/access.mjs:ro
+    ports:
+      - "${T3_BIND:?Set origin bind}:${T3_PORT:?Set origin port}:8081"
+volumes:
+  services:
