@@ -24,7 +24,7 @@ Run T3 Code on a Linux host. Use Google sign-in through Cloudflare Access for th
 Run as root on a fresh Linux host. Debian and Ubuntu installs set up Docker Engine and Compose if needed. Have Git available to download the repository.
 
 ```sh
-git clone --depth 1 -b denby-access https://github.com/palermostest25/t3code-docker.git && cd t3code-docker && ./install.sh --fresh
+git clone --depth 1 -b main https://github.com/palermostest25/t3code-docker.git && cd t3code-docker && ./install.sh --fresh
 ```
 
 The installer prompts for the public hostname and Access settings. It checks that the origin denies unauthenticated requests and that T3 can issue a native browser session. It stores configuration under `/opt/t3code-access`, the workspace in that directory, and agent data and services in Docker volumes.
@@ -80,7 +80,13 @@ Prefixes let clients select an account. To restrict each person's access to thei
 - **MacBook host:** On the Mac, open T3 Desktop → **Settings → Sharing & access** and enable **T3 Connect**. Start a thread on the MacBook host. For Mac screen capture and clicking, install [Peekaboo](https://github.com/openclaw/Peekaboo/blob/main/docs/quickstart.md) on the Mac and grant macOS Accessibility and Screen Recording for the tool.
 - **Container permissions:** The T3 service includes `NET_RAW`. To opt into passwordless sudo inside the container on a new install, use `T3_ALLOW_SUDO=1 ./install.sh --fresh`. For an existing deployment, run `./access/permissions.sh --sudo /opt/t3code-access`. For CT 137, the directory is `/opt/denby-t3`. The helper recreates T3, so finish active turns first. Use `--no-sudo` to turn it off.
 
-## 7. Maintain and troubleshoot
+## 7. Hand a project to a teammate
+
+Commit and push the project's changes to its Git remote. Give your teammate repository access and the exact branch or commit. In T3 Desktop, they can select their own environment, choose **Add Project**, and clone the repository with their own Git credentials. Include a short handoff note with the next task, setup steps, test status, and any open questions. If you use project actions, check in `t3.json` so they travel with the repo. Share required environment variables by name and let your teammate configure their own credentials.
+
+[Clone a project in T3](https://t3.codes/docs/source-control) · [Project configuration](https://t3.codes/docs/t3-json)
+
+## 8. Maintain and troubleshoot
 
 Run Docker Compose commands from the deployment directory.
 

@@ -1,7 +1,7 @@
 name: Denby Access smoke test
 on:
   push:
-    branches: [denby-access]
+    branches: [main]
     paths: ['install.sh', 'denby/**', 'access/**', '.github/workflows/denby-access.yml']
   workflow_dispatch:
     inputs:

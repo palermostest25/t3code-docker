@@ -17,7 +17,7 @@ The installer asks for the Cloudflare team slug, AUD tag and email allowlist. Go
 Run at a root shell **inside** Debian CT 137. Exit active agents before starting.
 
 ```sh
-bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"\$d\"" EXIT; git clone -q --depth 1 -b denby-access https://github.com/palermostest25/t3code-docker.git "$d"; bash "$d/install.sh" --migrate'
+bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"\$d\"" EXIT; git clone -q --depth 1 -b main https://github.com/palermostest25/t3code-docker.git "$d"; bash "$d/install.sh" --migrate'
 ```
 
 The installer expects a running `t3code.service` for `t3dev` and its state at `/home/t3dev/.t3`. The service can be in the system or user manager. If `projects` or `worktrees` is missing, the installer creates it in the Docker copy. It checks Docker before stopping stock T3. An unprivileged LXC typically needs Proxmox's nesting and keyctl features enabled. The installer stages the new stack on loopback and checks that a native browser session can be issued and verified before switching port 80. It also checks that unauthenticated origin requests are denied on the final port. The first run installs supported agents and toolchains in the background.
@@ -40,7 +40,7 @@ For an existing migration, run `bash access/permissions.sh --sudo` from the chec
 
 - **T3 runtime, providers and tools:** Use the upstream **Setup → Updates** page. It retains Stable and Nightly, verifies release packages and supports rollback for a failed T3 runtime startup. Leave automatic runtime installs off if you prefer to validate a new build during a maintenance window.
 - **Docker wrapper:** Run `/opt/denby-t3/install.sh update-image VERSION` with a published dizys release number. The command pins the upstream image by digest, snapshots the active home while stopped, and rolls back image and home if the signing-key and native session checks fail. Recheck Google sign-in, Setup and a gateway from a clean browser after each update. `/opt/denby-t3/install.sh rollback-image` recovers an interrupted image update while its journal is present.
-- **Fork:** GitHub's normal **Sync fork** action can update `main`. The deployment lives under `denby/` on the `denby-access` branch and runs the published upstream image. Updating either T3 or the Docker image requires no rebuild of the fork. If the native auth contract changes, adjust the proxy and run the integration test before deploying it.
+- **Fork:** Merge upstream changes into `main` when syncing the fork. The deployment lives under `denby/` on `main` and runs the published upstream image. Updating either T3 or the Docker image requires no rebuild of the fork. If the native auth contract changes, adjust the proxy and run the integration test before deploying it.
 
 ## Tests
 
