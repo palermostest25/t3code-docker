@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { pipeline } from 'node:stream';
 import { pathToFileURL } from 'node:url';
@@ -149,15 +149,53 @@ function passwordGate({ origin, password, setupKey, now }) {
   }
 
   function form(res, status, next, message = '', retryAfter) {
-    const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>Unlock T3 Code</title><h1>Unlock T3 Code</h1>' +
-      (message ? '<p role="alert">' + message + '</p>' : '') +
+    const nonce = randomBytes(18).toString('base64');
+    const html = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+      '<meta name="color-scheme" content="light dark"><title>Unlock T3 Code</title>' +
+      '<style nonce="' + nonce + '">' +
+      ':root{color-scheme:light dark;--background:#fafafa;--surface:#fff;--text:#18181b;' +
+      '--muted:#71717a;--border:#e4e4e7;--input:#fafafa;--accent:#2563eb;--accent-hover:#1d4ed8;' +
+      '--error:#b91c1c;--error-surface:#fef2f2;--error-border:#fecaca}' +
+      '@media(prefers-color-scheme:dark){:root{--background:#09090b;--surface:#111113;--text:#fafafa;' +
+      '--muted:#a1a1aa;--border:#27272a;--input:#18181b;--accent:#3b82f6;--accent-hover:#60a5fa;' +
+      '--error:#fca5a5;--error-surface:#271415;--error-border:#542326}}' +
+      '*{box-sizing:border-box}html{height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;' +
+      'background:var(--background);color:var(--text);-webkit-text-size-adjust:100%}' +
+      'body{margin:0;min-height:100%;min-height:100svh;display:grid;grid-template-rows:auto 1fr}' +
+      '.brand{padding:calc(24px + env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) 24px max(24px,env(safe-area-inset-left));' +
+      'font-size:15px;line-height:20px;font-weight:600;letter-spacing:-.35px}' +
+      'main{display:grid;place-items:center;padding:24px max(20px,env(safe-area-inset-right)) max(80px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}' +
+      '.card{width:100%;max-width:400px;padding:28px;background:var(--surface);border:1px solid var(--border);' +
+      'border-radius:16px;box-shadow:0 4px 24px rgb(0 0 0 / 4%)}' +
+      'h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.7px}' +
+      '.description{margin:8px 0 28px;color:var(--muted);font-size:14px;line-height:21px}' +
+      'label{display:block;margin:0 0 8px;font-size:13px;line-height:20px;font-weight:500}' +
+      'input,button{font:inherit;width:100%;min-height:46px;border-radius:8px}' +
+      'input{display:block;min-width:0;padding:11px 12px;background:var(--input);border:1px solid var(--border);' +
+      'color:var(--text);font-size:16px;line-height:22px;outline:none}' +
+      'input:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}' +
+      'input[aria-invalid=true]{border-color:var(--error)}' +
+      'button{display:block;margin-top:16px;padding:11px 16px;border:1px solid transparent;background:var(--accent);' +
+      'color:#fff;font-size:14px;line-height:22px;font-weight:600;cursor:pointer;transition:background 120ms}' +
+      'button:hover{background:var(--accent-hover)}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}' +
+      '.error{margin:16px 0;padding:10px 12px;border:1px solid var(--error-border);border-radius:8px;' +
+      'background:var(--error-surface);color:var(--error);font-size:13px;line-height:20px;overflow-wrap:anywhere}' +
+      '@media(max-width:480px){.card{padding:24px}main{padding-bottom:max(64px,env(safe-area-inset-bottom))}}' +
+      '@media(prefers-reduced-motion:reduce){button{transition:none}}' +
+      '</style></head><body><header class="brand">T3 Code</header><main>' +
+      '<section class="card" aria-labelledby="unlock-title"><h1 id="unlock-title">Unlock T3 Code</h1>' +
+      '<p class="description">Enter your WebUI password to continue.</p>' +
+      (message ? '<p class="error" id="unlock-error" role="alert">' + message + '</p>' : '') +
       '<form method="post" action="' + LOGIN_PATH + '?next=' + encodeURIComponent(next) + '">' +
-      '<label>WebUI password <input type="password" name="password" autocomplete="current-password" required autofocus></label> ' +
-      '<button type="submit">Unlock</button></form></html>';
+      '<label for="webui-password">Password</label>' +
+      '<input id="webui-password" type="password" name="password" autocomplete="current-password" required' +
+      (message ? ' aria-invalid="true" aria-describedby="unlock-error"' : '') + '>' +
+      '<button type="submit">Unlock</button></form></section></main></body></html>';
     res.writeHead(status, {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+      'content-security-policy': "default-src 'none'; style-src 'nonce-" + nonce +
+        "'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
       'referrer-policy': 'same-origin',
       ...(retryAfter ? { 'retry-after': String(retryAfter) } : {}),
     });

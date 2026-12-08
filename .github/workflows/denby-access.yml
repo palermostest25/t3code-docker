@@ -12,6 +12,27 @@ on:
 permissions:
   contents: read
 jobs:
+  unlock-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/t3-ui" --no-save --package-lock=false playwright
+          node "$RUNNER_TEMP/t3-ui/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Check unlock page in a browser
+        working-directory: denby
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/t3-ui/node_modules/playwright/index.mjs" node unlock-ui.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unlock-page-previews
+          path: denby/ui-screenshots/
+          if-no-files-found: ignore
   bootstrap:
     runs-on: ubuntu-latest
     timeout-minutes: 10
