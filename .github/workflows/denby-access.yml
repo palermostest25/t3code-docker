@@ -47,6 +47,7 @@ jobs:
           bash -n ../access/install.sh
           bash -n ../access/docker.sh
           bash -n ../access/permissions.sh
+          bash -n ../access/update-webui.sh
           python3 test-installer.py
           python3 ../access/test-installer.py
           node --input-type=module -e 'console.log(await (await import("./test.mjs")).run())'
@@ -77,6 +78,7 @@ jobs:
             echo 'T3_PREINSTALL=none'
             echo "T3_SETUP_KEY=$(openssl rand -hex 32)"
             echo "ACCESS_AUD=$(openssl rand -hex 32)"
+            echo 'T3_WEBUI_PASSWORD=fixture-webui'
             echo 'ACCESS_TEAM=fixture'
             echo 'ACCESS_EMAILS=fixture@example.com'
             echo 'T3_PORT=18080'
@@ -85,6 +87,7 @@ jobs:
           sudo bash ../access/permissions.sh --sudo --prepare "$PWD"
           sudo chown "$(id -u):$(id -g)" compose.override.yaml .t3-permissions-build
           docker compose up -d
+          docker compose exec -T access node -e 'if (process.env.T3_WEBUI_PASSWORD !== "fixture-webui") process.exit(1)'
           for run in {1..25}; do
             if docker compose exec -T -e TEST_DOMAIN access node --input-type=module -e '
               import { nativeSession } from "/app/access.mjs";

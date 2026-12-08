@@ -34,6 +34,10 @@ To switch back inside CT 137:
 
 Rollback reopens the untouched stock data as of migration. Work done afterward stays in the Docker copy. If you also want the old browser login, remove or adjust the Cloudflare Access app after verifying native T3 pairing is active.
 
+## Optional WebUI password
+
+Set `T3_WEBUI_PASSWORD` in `/opt/denby-t3/.env` and run `bash access/update-webui.sh /opt/denby-t3` from the repository checkout. See the [WebUI password instructions](../access/README.md#optional-webui-password).
+
 ## Updates
 
 For an existing migration, run `bash access/permissions.sh --sudo` from the checkout to apply `NET_RAW` and enable passwordless sudo inside T3. This recreates the T3 container, so finish active turns first. New migrations can set `T3_ALLOW_SUDO=1` when running the installer. Use `--no-sudo` to disable the override.

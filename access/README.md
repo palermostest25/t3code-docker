@@ -43,6 +43,22 @@ In Cloudflare Tunnel, route the public hostname from step 1 to the matching priv
 
 Open your public URL in a private browser window. Sign in with an allowed Google account and confirm T3 opens. Then visit `https://YOUR-HOSTNAME/__setup` to open the setup console.
 
+## Optional WebUI password
+
+Set `T3_WEBUI_PASSWORD` in the deployment's `.env` to require a password after Cloudflare Access. The unlock lasts 30 minutes, and Cloudflare Access still applies. The password setting is used by the WebUI proxy for browser visits over the public HTTPS hostname.
+
+```dotenv
+T3_WEBUI_PASSWORD='replace-with-a-long-unique-password'
+```
+
+On an existing deployment, run the updater from the repository checkout after editing `.env`:
+
+```sh
+bash access/update-webui.sh /opt/t3code-access
+```
+
+For CT 137, use `/opt/denby-t3` as the path. The updater recreates the `access` service and preserves the rest of the Compose configuration. To apply a later password change or turn off the password by clearing the value, run `docker compose up -d --no-deps access` from the deployment directory.
+
 ## 4. Set up T3 Connect for Desktop and iOS
 
 1. In **T3 Setup → Access → T3 Connect**, choose **Set up → T3 Connect tunnel**. Follow the approval link with your T3 account and restart T3 when Setup prompts you.

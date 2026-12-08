@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { createPublicKey, verify } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { pipeline } from 'node:stream';
 import { pathToFileURL } from 'node:url';
@@ -118,8 +118,103 @@ function headersFor(source) {
   return headers;
 }
 
-export function accessServer({ origin, upstream, authorize, ensureSession }) {
+
+const LOGIN_PATH = '/__access_unlock';
+const PASSWORD_COOKIE = '__Host-t3-webui';
+const PASSWORD_SESSION_SECONDS = 30 * 60;
+
+function passwordGate({ origin, password, setupKey, now }) {
+  const digest = value => createHash('sha256').update(value).digest();
+  const expected = digest(password);
+  const signingKey = createHmac('sha256', setupKey).update('t3-webui-password\0').update(expected).digest();
+  const attempts = new Map();
+  const seconds = () => Math.floor(now() / 1000);
+  const signature = (claim, expires) => createHmac('sha256', signingKey)
+    .update(JSON.stringify([origin, claim.sub, expires])).digest();
+
+  function expiry(req, claim) {
+    const entry = cookies(req.headers.cookie, part => part.startsWith(PASSWORD_COOKIE + '='));
+    const token = entry.slice(PASSWORD_COOKIE.length + 1);
+    const [end, mac] = token.split('.');
+    if (!/^\d{1,12}$/.test(end ?? '') || !/^[A-Za-z0-9_-]{43}$/.test(mac ?? '') ||
+        token !== end + '.' + mac || Number(end) <= seconds()) return 0;
+    return timingSafeEqual(signature(claim, end), Buffer.from(mac, 'base64url')) ? Number(end) : 0;
+  }
+
+  function destination(raw) {
+    if (!raw?.startsWith('/') || raw.startsWith('//') || /[\\\x00-\x1f\x7f]/.test(raw)) return '/';
+    const url = new URL(raw, origin);
+    if (url.origin !== origin || url.pathname === LOGIN_PATH) return '/';
+    return url.pathname.startsWith('//') ? '/' : url.pathname + url.search;
+  }
+
+  function form(res, status, next, message = '', retryAfter) {
+    const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>Unlock T3 Code</title><h1>Unlock T3 Code</h1>' +
+      (message ? '<p role="alert">' + message + '</p>' : '') +
+      '<form method="post" action="' + LOGIN_PATH + '?next=' + encodeURIComponent(next) + '">' +
+      '<label>WebUI password <input type="password" name="password" autocomplete="current-password" required autofocus></label> ' +
+      '<button type="submit">Unlock</button></form></html>';
+    res.writeHead(status, {
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+      'referrer-policy': 'same-origin',
+      ...(retryAfter ? { 'retry-after': String(retryAfter) } : {}),
+    });
+    res.end(html);
+  }
+
+  async function unlock(req, res, claim, url) {
+    const next = destination(url.searchParams.get('next'));
+    if (req.method === 'GET') return form(res, 200, next);
+    if (req.method !== 'POST' || req.headers.origin !== origin ||
+        req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') {
+      return form(res, 403, next, 'Request denied.');
+    }
+    const identity = claim.email.toLowerCase();
+    const current = seconds();
+    if (attempts.size >= 1024) {
+      for (const [name, item] of attempts) if (item.until <= current) attempts.delete(name);
+      if (!attempts.has(identity) && attempts.size >= 1024) return form(res, 429, next, 'Try again shortly.', 60);
+    }
+    let attempt = attempts.get(identity);
+    if (!attempt || attempt.until <= current) {
+      attempt = { count: 0, until: current + 60 };
+      attempts.set(identity, attempt);
+    }
+    if (attempt.count >= 5) return form(res, 429, next, 'Too many attempts. Try again shortly.', attempt.until - current);
+    attempt.count++;
+
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      length += chunk.length;
+      if (length > 4096) {
+        req.resume();
+        return form(res, 413, next, 'The password submission is too large.');
+      }
+      chunks.push(chunk);
+    }
+    const received = new URLSearchParams(Buffer.concat(chunks).toString()).get('password');
+    if (received === null || !timingSafeEqual(expected, digest(received))) {
+      return form(res, 401, next, 'Incorrect password.');
+    }
+    attempts.delete(identity);
+    const end = String(seconds() + PASSWORD_SESSION_SECONDS);
+    const token = end + '.' + signature(claim, end).toString('base64url');
+    res.writeHead(303, {
+      location: next, 'cache-control': 'no-store',
+      'set-cookie': PASSWORD_COOKIE + '=' + token + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + PASSWORD_SESSION_SECONDS,
+    });
+    res.end();
+  }
+
+  return { expiry, unlock, destination };
+}
+
+export function accessServer({ origin, upstream, authorize, ensureSession, password = '', setupKey, now = Date.now }) {
   const target = new URL(upstream);
+  const gate = password ? passwordGate({ origin, password, setupKey, now }) : null;
   const hostname = new URL(origin).host;
   const validTarget = req => req.headers.host === hostname &&
     req.url?.startsWith('/') && !req.url.startsWith('//') && !req.url.includes('\\');
@@ -132,7 +227,7 @@ export function accessServer({ origin, upstream, authorize, ensureSession }) {
     result.host = hostname;
     result['x-forwarded-host'] = hostname;
     result['x-forwarded-proto'] = 'https';
-    result.cookie = cookies(req.headers.cookie, part => !/^CF_/i.test(part));
+    result.cookie = cookies(req.headers.cookie, part => !/^CF_/i.test(part) && !part.startsWith(PASSWORD_COOKIE + '='));
     return result;
   }
 
@@ -154,8 +249,22 @@ export function accessServer({ origin, upstream, authorize, ensureSession }) {
   const server = createServer(async (req, res) => {
     try {
       if (!valid(req)) return reply(res, 403, 'Request denied');
-      if (!await authorize(req.headers['cf-access-jwt-assertion'])) {
+      const claim = await authorize(req.headers['cf-access-jwt-assertion']);
+      if (!claim) {
         return reply(res, 401, 'Sign in through Cloudflare Access at ' + origin);
+      }
+      if (gate) {
+        const url = new URL(req.url, origin);
+        if (url.pathname === LOGIN_PATH) return await gate.unlock(req, res, claim, url);
+        if (!gate.expiry(req, claim)) {
+          if (req.method === 'GET' && (req.headers['sec-fetch-mode'] === 'navigate' ||
+              req.headers.accept?.includes('text/html'))) {
+            res.writeHead(303, { location: LOGIN_PATH + '?next=' + encodeURIComponent(gate.destination(req.url)),
+              'cache-control': 'no-store' });
+            return res.end();
+          }
+          return reply(res, 401, 'Unlock T3 Code in your browser.');
+        }
       }
       if (req.method === 'GET' && req.url.split('?')[0] === '/api/auth/session') {
         const { session, setCookies } = await ensureSession(req.headers.cookie, req.headers['user-agent']);
@@ -190,6 +299,8 @@ export function accessServer({ origin, upstream, authorize, ensureSession }) {
       if (!valid(req, true) || req.headers.upgrade?.toLowerCase() !== 'websocket') return reject();
       const claim = await authorize(req.headers['cf-access-jwt-assertion']);
       if (!claim || client.destroyed) return reject();
+      const unlockedUntil = gate ? gate.expiry(req, claim) : Infinity;
+      if (!unlockedUntil) return reject();
       const forward = request(target, {
         path: req.url, method: 'GET', headers: { ...headers(req), connection: 'Upgrade', upgrade: 'websocket' },
       });
@@ -201,7 +312,7 @@ export function accessServer({ origin, upstream, authorize, ensureSession }) {
         peer.setTimeout(0);
         peer.on('error', () => client.destroy());
         const expire = setTimeout(() => client.destroy(),
-          Math.max(0, Math.min(2_147_483_647, claim.exp * 1000 - Date.now())));
+          Math.max(0, Math.min(2_147_483_647, Math.min(claim.exp, unlockedUntil) * 1000 - now())));
         client.on('close', () => { clearTimeout(expire); peer.destroy(); });
         peer.on('close', () => client.destroy());
         const raw = incoming.rawHeaders;
@@ -223,7 +334,7 @@ export function accessServer({ origin, upstream, authorize, ensureSession }) {
 }
 
 if (typeof process !== 'undefined' && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { ACCESS_TEAM, ACCESS_AUD, ACCESS_EMAILS, T3_SETUP_KEY, SELF_TEST } = process.env;
+  const { ACCESS_TEAM, ACCESS_AUD, ACCESS_EMAILS, T3_SETUP_KEY, T3_WEBUI_PASSWORD, SELF_TEST } = process.env;
   const origin = process.env.PUBLIC_ORIGIN ?? '';
   const upstream = 'http://t3:8080';
   const emails = new Set((ACCESS_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
@@ -242,6 +353,7 @@ if (typeof process !== 'undefined' && process.argv[1] && import.meta.url === pat
     console.log('Access signing keys and native browser sessions verified');
   } else {
     const authorize = verifier({ issuer, audience: ACCESS_AUD, emails });
-    accessServer({ origin, upstream, authorize, ensureSession }).listen(8081, '0.0.0.0');
+    accessServer({ origin, upstream, authorize, ensureSession,
+      password: T3_WEBUI_PASSWORD, setupKey: T3_SETUP_KEY }).listen(8081, '0.0.0.0');
   }
 }

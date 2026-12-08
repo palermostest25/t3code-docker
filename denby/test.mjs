@@ -131,24 +131,77 @@ export async function run({ network = true } = {}) {
     assert.equal(result.headers['x-forwarded-proto'], 'https');
     assert.equal(result.headers.cookie, 't3_session_fixture=yes');
 
-    async function handshake(assertion) {
-      const client = connect(port, '127.0.0.1');
+    async function handshake(assertion, cookie, targetPort = port) {
+      const client = connect(targetPort, '127.0.0.1');
       client.setTimeout(3000, () => client.destroy(Error('Websocket handshake timed out')));
       await once(client, 'connect');
       client.write('GET /ws HTTP/1.1\r\nHost: t3.denby.dev\r\nOrigin: ' + origin +
         '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
-        (assertion ? 'Cf-Access-Jwt-Assertion: ' + assertion + '\r\n' : '') + '\r\n');
+        (assertion ? 'Cf-Access-Jwt-Assertion: ' + assertion + '\r\n' : '') +
+        (cookie ? 'Cookie: ' + cookie + '\r\n' : '') + '\r\n');
       const chunks = [];
       for await (const chunk of client) chunks.push(chunk);
       return Buffer.concat(chunks).toString();
     }
     assert.match(await handshake(), /^HTTP\/1.1 403/);
     assert.match(await handshake(token), /^HTTP\/1.1 101[\s\S]*fixture$/);
+
+    let passwordTime = Date.now();
+    const gated = accessServer({
+      origin, upstream: 'http://127.0.0.1:' + targetPort, authorize, ensureSession,
+      password: 'fixture-secret', setupKey: 'fixture-signing-key', now: () => passwordTime,
+    });
+    try {
+      const gatedPort = await listen(gated);
+      const base = 'http://127.0.0.1:' + gatedPort;
+      const login = '/__access_unlock';
+      const submit = (password, path = login, source = origin) => httpRequest(base + path, {
+        method: 'POST', body: new URLSearchParams({ password }).toString(),
+        headers: { ...valid, origin: source, 'content-type': 'application/x-www-form-urlencoded' },
+      });
+      const redirect = await httpRequest(base + '/project?x=1', {headers: { ...valid, accept: 'text/html' }});
+      assert.equal(redirect.status, 303);
+      assert.equal(redirect.headers.get('location'), login + '?next=%2Fproject%3Fx%3D1');
+      const page = await httpRequest(base + redirect.headers.get('location'), { headers: valid });
+      assert.match(await page.text(), /Unlock T3 Code/);
+      assert.equal((await httpRequest(base + login, { headers: host })).status, 401);
+      assert.equal((await httpRequest(base + '/api/auth/session', { headers: valid })).status, 401);
+      assert.match(await handshake(token, undefined, gatedPort), /^HTTP\/1.1 403/);
+      assert.equal((await submit('fixture-secret', login, 'https://evil.test')).status, 403);
+      for (let i = 0; i < 5; i++) assert.equal((await submit('wrong')).status, 401);
+      assert.equal((await submit('fixture-secret')).status, 429);
+
+      passwordTime += 61_000;
+      const unlocked = await submit('fixture-secret', login + '?next=%2F__setup%3Fx%3D1');
+      assert.equal(unlocked.status, 303);
+      assert.equal(unlocked.headers.get('location'), '/__setup?x=1');
+      const rawCookie = unlocked.headers.get('set-cookie');
+      assert.match(rawCookie, /^__Host-t3-webui=.*; Secure; HttpOnly; SameSite=Strict; Max-Age=1800$/);
+      const cookie = rawCookie.split(';', 1)[0];
+      const app = await httpRequest(base + '/project', { headers: { ...valid, cookie } });
+      assert.equal(app.status, 200);
+      assert.equal((await app.json()).headers.cookie, '');
+      assert.equal((await httpRequest(base + '/api/auth/session', { headers: { ...valid, cookie } })).status, 200);
+      assert.equal((await httpRequest(base + '/project', { headers: { ...host, cookie } })).status, 401);
+      const sameEmailDifferentSubject = jwt({ sub: 'other-subject' });
+      assert.equal((await httpRequest(base + '/project', {
+        headers: { ...host, cookie, 'cf-access-jwt-assertion': sameEmailDifferentSubject },
+      })).status, 401);
+      assert.match(await handshake(token, cookie, gatedPort), /^HTTP\/1.1 101/);
+      assert.equal((await submit('fixture-secret', login + '?next=%2F%2Fevil.test')).headers.get('location'), '/');
+      passwordTime += 1_800_000;
+      assert.equal((await httpRequest(base + '/api/auth/session', { headers: { ...valid, cookie } })).status, 401);
+      assert.match(await handshake(token, cookie, gatedPort), /^HTTP\/1.1 403/);
+    } finally {
+      gated.closeAllConnections();
+      await new Promise(resolve => gated.close(resolve));
+    }
+
   } finally {
     proxy.closeAllConnections();
     target.closeAllConnections();
     await Promise.all([new Promise(resolve => proxy.close(resolve)),
       new Promise(resolve => target.close(resolve))]);
   }
-  return 'PASS: signed JWT allowlist and rejection cases, native session exchange/reuse, authenticated HTTP uploads, direct-bypass rejection and WebSocket upgrades';
+  return 'PASS: signed JWT allowlist and rejection cases, native session exchange/reuse, authenticated HTTP uploads, direct-bypass rejection, WebSocket upgrades and optional password expiry';
 }

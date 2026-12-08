@@ -48,6 +48,7 @@ services:
       ACCESS_TEAM: ${ACCESS_TEAM:?Set Cloudflare team}
       ACCESS_AUD: ${ACCESS_AUD:?Set Access application AUD}
       ACCESS_EMAILS: ${ACCESS_EMAILS:?Set allowed emails}
+      T3_WEBUI_PASSWORD: ${T3_WEBUI_PASSWORD:-}
       T3_SETUP_KEY: ${T3_SETUP_KEY:?Set the setup key}
     volumes:
       - ./access.mjs:/app/access.mjs:ro
