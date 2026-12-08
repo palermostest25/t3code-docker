@@ -4,11 +4,12 @@ import { mkdir } from 'node:fs/promises';
 import { accessServer } from './access.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+let clock = Date.now();
 const server = accessServer({
   origin: 'http://127.0.0.1:18891', upstream: 'http://127.0.0.1:1',
   authorize: async () => ({ sub: 'ui-test', email: 'ui@example.test', exp: Date.now() / 1000 + 3600 }),
   ensureSession: async () => { throw Error('Locked pages must not contact T3'); },
-  password: 'test-only-password', setupKey: 'test-only-signing-key',
+  password: 'test-only-password', setupKey: 'test-only-signing-key', now: () => clock,
 });
 server.listen(18891, '127.0.0.1');
 await once(server, 'listening');
@@ -17,6 +18,7 @@ try {
   await mkdir('ui-screenshots', { recursive: true });
   for (const theme of ['light', 'dark']) {
     for (const width of [320, 393, 1440]) {
+      clock += 61_000;
       const page = await browser.newPage({ viewport: { width, height: width < 500 ? 852 : 900 }, colorScheme: theme });
       const failures = [];
       page.on('console', event => { if (event.type() === 'error') failures.push(event.text()); });
