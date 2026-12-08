@@ -26,7 +26,7 @@ try {
       const policy = response.headers()['content-security-policy'];
       assert.match(policy, /style-src 'nonce-[A-Za-z0-9+/=]+'/);
       assert(!policy.includes('unsafe-inline'));
-      assert.match(await page.locator('style').getAttribute('nonce'), /^[A-Za-z0-9+/=]+$/);
+      assert.match(await page.locator('style').evaluate(element => element.nonce), /^[A-Za-z0-9+/=]+$/);
       const dimensions = await page.locator('#webui-password').evaluate(element => ({
         fontSize: getComputedStyle(element).fontSize,
         height: element.getBoundingClientRect().height,
