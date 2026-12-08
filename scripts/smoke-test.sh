@@ -360,13 +360,14 @@ else
   no "gh ${GH_INSTALLED:-?} is below the ${GH_DECLARED:-?} T3 Code requires"
 fi
 
-# A freshly built image that immediately asks you to upgrade an agent is a bug
-# in this repo, not in the agent. The pins are what go stale, so assert they
-# were current when the image was built.
-pinned_versions_current() {
-  "$SCRIPT_DIR/bump-versions.sh" --check >>"$UI_AUDIT_LOG" 2>&1
-}
-check "the image's pinned versions were current at build time" pinned_versions_current
+# The versions job already reports upstream drift. Keep the details in the
+# smoke-test audit log too, but do not gate runtime verification or publishing
+# on whether an upstream tool released a new version.
+if "$SCRIPT_DIR/bump-versions.sh" --check >>"$UI_AUDIT_LOG" 2>&1; then
+  ok "the image's pinned versions were current at build time"
+else
+  printf '%s\n' '  WARN: pinned version freshness check did not pass. See the versions job or run ./scripts/bump-versions.sh --check.'
+fi
 
 printf '\nPairing\n'
 pair_out="$(docker exec "$NAME" t3-pair --no-qr 2>/dev/null || true)"
