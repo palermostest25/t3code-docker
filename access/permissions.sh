@@ -52,7 +52,7 @@ trap 'rm -rf -- "$tmp"' EXIT
     build:
       context: ./.t3-permissions-build
       args:
-        T3_BASE_IMAGE: "${T3_IMAGE:-ghcr.io/dizys/t3code-docker:${T3_IMAGE_VERSION:-0.28.15}-browser}"
+        T3_BASE_IMAGE: "${T3_IMAGE:-ghcr.io/dizys/t3code-docker:${T3_IMAGE_VERSION:-0.28.16}-browser}"
       dockerfile_inline: |
         ARG T3_BASE_IMAGE
         FROM $${T3_BASE_IMAGE}

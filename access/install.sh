@@ -53,7 +53,7 @@ bind=${T3_BIND:-127.0.0.1}
 port=${T3_PORT:-8080}
 uid=${T3_UID:-${SUDO_UID:-1000}}
 gid=${T3_GID:-${SUDO_GID:-1000}}
-version=${T3_IMAGE_VERSION:-0.28.15}
+version=${T3_IMAGE_VERSION:-0.28.16}
 sudo_access=${T3_ALLOW_SUDO:-0}
 [[ $domain =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$ ]] ||
   fail 'Enter the public hostname without https://, a port or a path.'

@@ -12,7 +12,7 @@ services:
   t3:
     <<: *service
     cap_add: [NET_RAW]
-    image: ghcr.io/dizys/t3code-docker:${T3_IMAGE_VERSION:-0.28.15}-browser
+    image: ghcr.io/dizys/t3code-docker:${T3_IMAGE_VERSION:-0.28.16}-browser
     environment:
       PUID: ${T3_UID:-1000}
       PGID: ${T3_GID:-1000}

@@ -6,7 +6,7 @@ root=/opt/denby-t3
 old_home=/home/t3dev
 old_unit=t3code.service
 stock_scope=system
-stable_image=ghcr.io/dizys/t3code-docker:0.28.15-browser
+stable_image=ghcr.io/dizys/t3code-docker:0.28.16-browser
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 state=$root/migration-state
 upgrade_state=$root/image-upgrade
@@ -120,7 +120,7 @@ case ${1:-install} in
     [[ -f $state && $(cat "$state") == installed ]] || fail 'Migration is not active.'
     [[ ! -e $upgrade_state ]] || fail 'An image update is already pending. Run rollback-image first.'
     version=${2:-}
-    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Pass an upstream Docker release such as 0.28.15.'
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Pass an upstream Docker release such as 0.28.16.'
     candidate=$(pin_image "ghcr.io/dizys/t3code-docker:${version}-browser") || fail 'Could not pin candidate image.'
     if grep -Fxq "T3_IMAGE=$candidate" "$root/.env"; then
       printf 'That image is already active.\n'

@@ -7,7 +7,7 @@ on:
     inputs:
       image:
         description: Published dizys Docker browser image to verify
-        default: ghcr.io/dizys/t3code-docker:0.28.15-browser
+        default: ghcr.io/dizys/t3code-docker:0.28.16-browser
         type: string
 permissions:
   contents: read
@@ -75,7 +75,7 @@ jobs:
       - name: Smoke test with the published T3 Code Docker image
         working-directory: ${{ matrix.deployment }}
         env:
-          CANDIDATE_IMAGE: ${{ inputs.image || 'ghcr.io/dizys/t3code-docker:0.28.15-browser' }}
+          CANDIDATE_IMAGE: ${{ inputs.image || 'ghcr.io/dizys/t3code-docker:0.28.16-browser' }}
         run: |
           [[ $CANDIDATE_IMAGE =~ ^ghcr\.io/dizys/t3code-docker:[0-9]+\.[0-9]+\.[0-9]+-browser$ ]]
           domain=t3.denby.dev
