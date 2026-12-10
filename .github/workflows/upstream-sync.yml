@@ -1,0 +1,63 @@
+name: Upstream sync
+
+on:
+  # Sync from upstream every 3 days (off the top of the hour to avoid cron spikes).
+  schedule:
+    - cron: '15 4 */3 * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Simulate merge and checks without pushing or opening issues
+        type: boolean
+        default: false
+      publish_image:
+        description: Push a release tag when updates land so build.yml publishes Docker images to GHCR
+        type: boolean
+        default: true
+      force_publish_image:
+        description: Push a sync tag to rebuild and publish Docker images even if already up to date
+        type: boolean
+        default: false
+      upstream_repo:
+        description: Upstream GitHub repository (owner/name)
+        type: string
+        default: dizys/t3code-docker
+      upstream_branch:
+        description: Upstream branch to merge into main
+        type: string
+        default: main
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: upstream-sync-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Sync upstream commits, bump pinned image version, and trigger image publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          HAS_SYNC_PAT: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          PUBLISH_IMAGE: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_image }}
+          FORCE_PUBLISH_IMAGE: ${{ inputs.force_publish_image || false }}
+          UPSTREAM_REPO: ${{ inputs.upstream_repo || 'dizys/t3code-docker' }}
+          UPSTREAM_BRANCH: ${{ inputs.upstream_branch || 'main' }}
+        run: node scripts/upstream-sync.mjs
