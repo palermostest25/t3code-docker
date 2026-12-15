@@ -34,6 +34,8 @@ import { antigravityCodePrompt, createAntigravity } from "./antigravity.mjs";
 import { createT3Sessions } from "./t3-session.mjs";
 import { createDeviceLabels } from "./device-labels.mjs";
 import * as Context from "./context.mjs";
+import { createGlobalPromptService } from "./global-prompt.mjs";
+import { createDevBoxesService } from "./devboxes/service.mjs";
 import { createOpenCodeAuth } from "./opencode-auth.mjs";
 import { createPiAuth, PI_KEY_PROVIDERS, piProviderName } from "./pi-auth.mjs";
 import { createPluginsService } from "./plugins.mjs";
@@ -612,6 +614,8 @@ const mcpService = createMcpService({ home: CONTEXT_HOME, env: process.env, base
   onNativeChange: provider => gateways.syncNativeResources(provider),
   io: await contextFs(),
 });
+const globalPromptService = createGlobalPromptService({ baseDir: STATE_DIR, home: CONTEXT_HOME, env: process.env, io: await contextFs() });
+const devboxesService = createDevBoxesService({ baseDir: STATE_DIR, home: CONTEXT_HOME, env: process.env, io: await contextFs() });
 let credentialInstalled = null;
 const credentials = createCredentialsService({ store: credentialStore, usage: createCredentialUsage({
   home: CONTEXT_HOME, baseDir: STATE_DIR, env: process.env, io: await contextFs(),
@@ -1066,6 +1070,8 @@ const status = async () => {
     // The background install of everything T3_PREINSTALL names, on a first
     // start: what it planned, where it is, and what failed (retried on the
     // next start, or from the row's own Install button).
+    globalPrompt: await attempt("globalPrompt", () => globalPromptService.status(), { ok: false, enabled: false, appliedCount: 0, totalCount: 8 }),
+    devboxes: await attempt("devboxes", () => devboxesService.statusSummary(), { ok: false, count: 0, enabledCount: 0, online: 0 }),
     setup,
     // How the operations this page started ended, so a click that returned
     // 202 can still end in a toast or an error on the row.
@@ -2387,7 +2393,9 @@ const cancelLifecycle = (target, rawId) => {
 };
 
 const PLUGIN_ROUTES = ["/context/plugins", "/context/plugins/read", "/context/plugins/source", "/context/plugins/plan", "/context/plugins/apply", "/context/plugins/job", "/context/plugins/discard"];
-const ROUTES = [...PLUGIN_ROUTES, ...FILES_ROUTES, ...CREDENTIAL_ROUTES, ...GATEWAY_ROUTES, "/login", "/logout", "/hello", "/status", "/pair", "/revoke", "/devices/rename", "/ports",
+const GLOBAL_PROMPT_ROUTES = ["/global-prompt"];
+const DEVBOX_ROUTES = ["/devboxes", "/devboxes/create", "/devboxes/update", "/devboxes/remove", "/devboxes/rotate-token", "/devboxes/test", "/devboxes/screenshot", "/devboxes/installer", "/devboxes/sync"];
+const ROUTES = [...PLUGIN_ROUTES, ...FILES_ROUTES, ...CREDENTIAL_ROUTES, ...GATEWAY_ROUTES, ...GLOBAL_PROMPT_ROUTES, ...DEVBOX_ROUTES, "/login", "/logout", "/hello", "/status", "/pair", "/revoke", "/devices/rename", "/ports",
   "/storage/versions/prune", "/storage/versions", "/storage/refresh", "/storage/clean/preview", "/storage/clean", "/storage/policy", "/storage",
   "/public-url/clear", "/public-url", "/setup-key/reveal", "/setup-key/replace", "/connect/unlink", "/connect/preferences", "/t3/restart",
   "/t3/updates/check", "/t3/update", "/ports/expose", "/ports/unexpose",
@@ -3160,6 +3168,65 @@ const server = createServer(async (req, res) => {
       }
     }
 
+    // --- global system prompt ---------------------------------------------
+    if (req.method === "GET" && route === "/global-prompt") {
+      try {
+        return sendJson(res, 200, await globalPromptService.get());
+      } catch (error) {
+        return sendJson(res, 500, { ok: false, error: String(error?.message ?? error).slice(0, 300) });
+      }
+    }
+    if (req.method === "POST" && route === "/global-prompt") {
+      try {
+        const input = JSON.parse((await readBody(req, 6 * 64 * 1024 + 4096)) || "{}");
+        const result = await globalPromptService.save({
+          enabled: input.enabled,
+          content: input.content,
+          reset: input.reset === true,
+          revision: input.revision,
+        });
+        recordEvent("context.saved", result.enabled ? "Updated Global System Prompt" : "Disabled Global System Prompt");
+        return sendJson(res, 200, result);
+      } catch (error) {
+        const code = error?.code === "conflict" ? 409 : error?.code === "too_large" ? 413 : 400;
+        return sendJson(res, code, { ok: false, code: error?.code || "invalid", error: String(error?.message ?? error).slice(0, 300) });
+      }
+    }
+
+    // --- remote dev boxes -------------------------------------------------
+    if (req.method === "GET" && (route === "/devboxes" || route === "/devboxes/installer")) {
+      try {
+        const params = new URL(req.url, "http://localhost").searchParams;
+        if (route === "/devboxes/installer") {
+          return sendJson(res, 200, await devboxesService.installerFor(params.get("id")));
+        }
+        return sendJson(res, 200, await devboxesService.list({ refresh: params.get("refresh") === "1" }));
+      } catch (error) {
+        const code = error?.code === "missing" ? 404 : 500;
+        return sendJson(res, code, { ok: false, code: error?.code || "unavailable", error: String(error?.message ?? error).slice(0, 300) });
+      }
+    }
+    if (req.method === "POST" && DEVBOX_ROUTES.includes(route) && route !== "/devboxes" && route !== "/devboxes/installer") {
+      try {
+        const input = JSON.parse((await readBody(req, 128 * 1024)) || "{}");
+        let result;
+        if (route === "/devboxes/create") result = await devboxesService.create(input);
+        else if (route === "/devboxes/update") result = await devboxesService.update(input.id, input);
+        else if (route === "/devboxes/remove") result = await devboxesService.remove(input.id);
+        else if (route === "/devboxes/rotate-token") result = await devboxesService.rotateToken(input.id);
+        else if (route === "/devboxes/test") result = await devboxesService.testMachine(input.id);
+        else if (route === "/devboxes/screenshot") result = await devboxesService.screenshot(input.id, { scale: input.scale });
+        else if (route === "/devboxes/sync") result = await devboxesService.syncAgents();
+        if (["/devboxes/create", "/devboxes/update", "/devboxes/remove", "/devboxes/rotate-token"].includes(route)) {
+          recordEvent("devboxes.saved", route === "/devboxes/remove" ? `Removed dev box ${input.id}` : `Updated remote dev box ${input.id || result?.machine?.id || ""}`);
+        }
+        return sendJson(res, 200, result);
+      } catch (error) {
+        const code = error?.code === "conflict" ? 409 : error?.code === "missing" ? 404 : 400;
+        return sendJson(res, code, { ok: false, code: error?.code || "invalid", error: String(error?.message ?? error).slice(0, 300) });
+      }
+    }
+
     // --- global instructions ----------------------------------------------
     if (req.method === "GET" && route === "/context/agents-md") {
       try {
@@ -3453,6 +3520,7 @@ const server = createServer(async (req, res) => {
 const stopChildren = () => {
   credentials.close();
   filesInstance?.stop();
+  devboxesService.stopMonitor();
   for (const session of sessions.values()) {
     if (!TERMINAL_STATES.has(session.state)) {
       try { session.child.kill(); } catch { /* already gone */ }
@@ -3472,8 +3540,13 @@ try { await credentials.initialize(); }
 catch { console.warn('[setup] Saved credentials need attention; open Vault to inspect the store.'); }
 try { await installVaultSkill({ home: CONTEXT_HOME, env: process.env, stateFile: path.join(credentialDirectory(), 'skill.json') }); }
 catch { console.warn('[setup] The t3-vault skill could not be installed; agents can still run t3-vault directly.'); }
+try { await globalPromptService.reconcileExisting(); }
+catch (error) { console.warn('[setup] Global System Prompt sync warning:', error?.message || error); }
+try { await devboxesService.initialize(); }
+catch (error) { console.warn('[setup] Dev boxes initialization warning:', error?.message || error); }
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[setup] listening on 0.0.0.0:${PORT}`);
+  devboxesService.startMonitor();
   // Start the storage inventory when enabled. Delay the first release lookup
   // while startup downloads run and serve the saved release cache in the meantime.
   void loadStorage().then((storage) => {

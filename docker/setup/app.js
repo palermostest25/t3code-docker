@@ -165,6 +165,8 @@
   const gatewaysUI = T3GatewaysUI.create({ api, getStatus: () => state.status, render: () => render(), onChange: () => loadStatus(true), go: (route) => go(route) });
   const servicesUI = T3ServicesUI.create({ api, getStatus: () => state.status, render: () => render(), go: route => go(route) });
   const filesUI = T3FilesUI.create({ api, base: BASE, getStatus: () => state.status, getRoute: () => state.route, render: () => render(), go: route => go(route) });
+  const globalPromptUI = T3GlobalPromptUI.create({ api, onChange: () => { void loadStatus(true); void loadInstructionsPreview(true); } });
+  const devboxesUI = T3DevBoxesUI.create({ api, onChange: () => loadStatus(true) });
 
   /** Whether this browser came in on its T3 Code session rather than the key, so Lock would end nothing. */
   const viaT3 = (s) => Boolean(s && s.viewer && s.viewer.via === 't3');
@@ -250,8 +252,9 @@
         if (state.route === 'vault' && (location.hash === shownHash || !location.hash.includes('/'))) credentialsUI.activate();
         if (state.route === 'gateways' && (location.hash === shownHash || !location.hash.includes('/'))) gatewaysUI.activate();
         if (state.route === 'files') filesUI.activate();
+        if (state.route === 'devboxes') devboxesUI.activate();
         if (['services', 'access', 'toolchains'].includes(state.route)) servicesUI.activate();
-        if (state.route === 'instructions' && state.contextTab === 'instructions') void loadInstructionsPreview();
+        if (state.route === 'instructions' && state.contextTab === 'instructions') { void loadInstructionsPreview(); globalPromptUI.activate(); }
       } else if (!locked) {
         // Name the URL and the reason. "Could not read status" sent someone
         // hunting a migration bug when the page was calling the wrong path.
@@ -1776,6 +1779,7 @@
       ? skillsUI.content()
       : tab === 'plugins' ? pluginsUI.content()
       : html`
+        ${globalPromptUI.content()}
         ${view.error ? notice('danger', 'circle-alert', 'Couldn’t read the instructions', view.error) : ''}
         <div class="tc-ins-grid"><section class="tc-ins-section"><div class="tc-ins-section-head"><h2 class="tc-insp-label">Shared instructions</h2><span class="tc-hint">${M.contextAgentsMdRow(s).readers.length ? 'Read by ' + M.listOf(M.contextAgentsMdRow(s).readers) : 'No agents set to Shared'}</span></div><div class="tc-group">
           ${view.error && !view.present ? html`<div class="tc-empty tc-ins-empty" role="status">${emptyIcon('triangle-alert')}<span class="tc-empty-title">Shared instructions unavailable</span><span class="tc-empty-desc">Read the file before making changes. Refresh to try again.</span><button class="tc-btn tc-btn--sm" type="button" data-cmd="refresh">${icon('refresh-cw')}Try again</button></div>` : view.present ? html`<div class="tc-doc-head"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('file-text')}</span><div class="tc-row-main"><strong>AGENTS.md</strong><span class="tc-hint" title="${M.absTime(s.context?.agentsMd?.modifiedAt)}">${M.formatBytes(view.bytes)}${s.context?.agentsMd?.modifiedAt ? ' · saved ' + M.relTime(s.context.agentsMd.modifiedAt, now()) : ''}</span></div>${!view.error ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-cmd="context.menu" aria-label="Shared instructions actions">${icon('ellipsis')}</button><button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="context.edit">${icon('pencil')}Edit</button>` : html`<span class="tc-badge tc-badge--warn">Unavailable</span>`}</div>
@@ -1939,6 +1943,7 @@
   // ---------------------------------------------------------------- shell --
   const PAGES = {
     files: () => html`${filesUI.phoneHead()}${pageHead('files')}${filesUI.content()}`,
+    devboxes: () => html`${pageHead('devboxes')}${devboxesUI.content()}`,
     overview: overviewPage, access: accessPage, agents: agentsPage, instructions: instructionsPage,
     mcp: () => html`${mcpUI.phoneHead()}${pageHead('mcp', { sub: 'Servers your agents can start or connect to. Define one once, then add it to the agents you choose.' })}${mcpUI.content()}`,
     vault: () => html`${pageHead('vault')}${credentialsUI.content()}`,
@@ -2099,7 +2104,8 @@
     if (route === 'ports' && !state.ports) loadPorts();
     if (route === 'instructions' && state.contextTab === 'skills' && state.status) skillsUI.activate(true);
     if (route === 'instructions' && state.contextTab === 'plugins' && state.status) pluginsUI.activate();
-    if (route === 'instructions' && state.contextTab === 'instructions' && state.status) void loadInstructionsPreview(true);
+    if (route === 'instructions' && state.contextTab === 'instructions' && state.status) { void loadInstructionsPreview(true); globalPromptUI.activate(true); }
+    if (route === 'devboxes' && state.status) devboxesUI.activate();
     if (route === 'mcp' && state.status) mcpUI.activate(true);
     if (route === 'vault' && state.status) credentialsUI.activate(true);
     if (route === 'gateways' && state.status) gatewaysUI.activate(true);
@@ -4231,7 +4237,10 @@
 
   /** Run one command by name: buttons, menus, shortcuts and the palette all come through here. */
   const run = (name, args, el) => {
-    const command = name.startsWith('files.') ? (a, target) => filesUI.command(name.slice(6), a, target) : COMMANDS[name];
+    const command = name.startsWith('files.') ? (a, target) => filesUI.command(name.slice(6), a, target)
+      : name.startsWith('globalPrompt.') ? (a, target) => globalPromptUI.command(name.slice(13), a, target)
+      : name.startsWith('devboxes.') ? (a, target) => devboxesUI.command(name.slice(9), a, target)
+      : COMMANDS[name];
     if (!command) return;
     try {
       const result = command(args || {}, el || null);

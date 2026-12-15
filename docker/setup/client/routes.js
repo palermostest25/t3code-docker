@@ -38,6 +38,9 @@ const T3Routes = (() => {
     { route: 'files', title: 'Files', icon: 'folder', key: 'f', group: 'tools',
       summary: 'Your projects, your home folder and what fills the disk.', doc: 'files.md',
       palette: { meta: 'Setup · projects, the home folder and disk use', terms: ['upload download', 'workspace'] } },
+    { route: 'devboxes', title: 'Dev boxes', icon: 'monitor', key: 'x', group: 'tools',
+      summary: 'Remote Windows, Linux and macOS machines for builds and GUI testing.', doc: 'configuration.md',
+      palette: { meta: 'Setup · remote dev boxes, Windows VM and GUI computer use', terms: ['windows', 'vm', 'remote machine', 'desktop', 'computer use', 'gui'] } },
 
     { route: 'toolchains', title: 'Toolchains', icon: 'wrench', key: 't', group: 'tools',
       summary: 'Languages and tools on every agent’s path, at exact versions.', doc: 'toolchains.md',
@@ -68,6 +71,7 @@ const T3Routes = (() => {
     { id: 'ssh', route: 'access', hash: 'access/ssh', title: 'SSH access', icon: 'terminal', meta: 'Setup · key-only terminal and editor access', terms: ['remote ssh', 'sshd', 'authorized keys'] },
     { id: 'service-new', route: 'services', hash: 'services/new', title: 'Add a custom service', icon: 'server-cog', meta: 'Setup · foreground command or installed mise tool', terms: ['background', 'daemon'] },
     { id: 'plugins', route: 'instructions', hash: 'instructions/plugins', title: 'Plugins', icon: 'puzzle', meta: 'Setup · complete agent packages, tools and hooks', terms: ['plugins marketplace install'] },
+    { id: 'global-prompt', route: 'instructions', hash: 'instructions/global-prompt', title: 'Global System Prompt', icon: 'book-open', meta: 'Setup · default system prompt for every agent session', terms: ['system prompt', 'preferences', 'global prompt', 'instructions'] },
     { id: 'skills', route: 'instructions', hash: 'instructions/skills', title: 'Skills', icon: 'book-open', meta: 'Setup · skill library and agent availability', terms: ['skill library'] },
     { id: 'skill-updates', route: 'instructions', hash: 'instructions/skills/updates', title: 'Skill updates', icon: 'circle-arrow-up', meta: 'Setup · review updates to installed skills', terms: ['skills updates source'] },
     { id: 'files-projects', route: 'files', hash: 'files/projects', title: 'Projects', icon: 'folder', meta: 'Setup · files in your workspace', terms: ['project files workspace'] },

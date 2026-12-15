@@ -541,6 +541,13 @@ if [ -r /opt/t3-runtime/project-defaults.mjs ]; then
   fi
 fi
 
+# Initialize and sync the persistent Global System Prompt across all agents.
+if [ -r /opt/t3-setup/global-prompt.mjs ]; then
+  if ! "$T3_INFRA_NODE" /opt/t3-setup/global-prompt.mjs --init; then
+    log "WARNING: could not initialize Global System Prompt"
+  fi
+fi
+
 # Hand T3 the harness manager's choice of executable. T3 watches its settings
 # file and re-reads it live, so a managed Install/Update/Uninstall reaches the
 # running server through the same write the setup console triggers. A missing
