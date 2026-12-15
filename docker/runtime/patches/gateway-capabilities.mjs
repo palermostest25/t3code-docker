@@ -1,13 +1,17 @@
 // Explicit per-instance model facts must win in the picker AND at turn compilation.
 // Advertise this only as a complete contract; older runtimes keep plain model ids.
+const codexAdapterV2 = 'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts';
+const codexAdapter = 'apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts';
 export const files = [
   'packages/provider-core/src/server/snapshotProbe.ts',
   'apps/server/src/provider/ClaudeModelCatalog.ts',
-  'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts',
+  codexAdapterV2,
   'packages/contracts/src/server.ts',
   'apps/server/src/ws.ts',
   'apps/server/src/textGeneration/CodexTextGeneration.ts',
 ];
+export const optionalFiles = [codexAdapter];
+export const fileAliases = { [codexAdapterV2]: codexAdapter };
 
 function replaceOnce(text, before, after, file) {
   if (typeof text !== 'string' || text.split(before).length !== 2) throw new Error(`The gateway-capabilities patch no longer matches ${file}. Review the upstream source before publishing this runtime.`);
@@ -17,6 +21,9 @@ function replaceOnce(text, before, after, file) {
 export function patchGatewayCapabilities(source) {
   const next = { ...source };
   const change = (file, before, after) => { next[file] = replaceOnce(next[file], before, after, file); };
+  const adapterFiles = [codexAdapterV2, codexAdapter].filter((file) => typeof next[file] === 'string');
+  if (adapterFiles.length !== 1) throw new Error(`The gateway-capabilities patch could not locate a unique Codex adapter file (${codexAdapterV2} or ${codexAdapter}).`);
+  const adapterFile = adapterFiles[0];
   change(files[0], `  const nameOverrides = new Map(
     entries.filter((entry) => entry.name !== entry.slug).map((entry) => [entry.slug, entry.name]),
   );
@@ -55,15 +62,15 @@ export function patchGatewayCapabilities(source) {
       compatibility: {},
     };
     if (!entry.model.aliases?.some((alias) => customAliases.has(alias.toLowerCase()))) {`);
-  change(files[2], 'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
+  change(adapterFile, 'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
     'import { getModelSelectionStringOptionValue, getProviderOptionCurrentValue, getProviderOptionDescriptors, modelSelectionsEqual, readCustomModelEntries } from "@t3tools/shared/model";');
   // Stable resolves the effort inline; Nightly 0.1.14 moved it into
   // codexReasoningEffort with a per-model descriptor fallback. Keep each exact
   // source shape paired with its own effort block, rather than guessing drift.
-  if (next[files[2]]?.includes('function codexReasoningEffort(')) {
-    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;',
+  if (next[adapterFile]?.includes('function codexReasoningEffort(')) {
+    change(adapterFile, '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;',
       '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly customModels?: CodexSettings["customModels"];');
-    change(files[2], `function codexReasoningEffort(
+    change(adapterFile, `function codexReasoningEffort(
   models: ReadonlyArray<ServerProviderModel>,
   modelSelection: ModelSelection,
 ): string | undefined {
@@ -87,14 +94,14 @@ export function patchGatewayCapabilities(source) {
     return typeof explicitEffort === "string" ? explicitEffort : undefined;
   }
   const descriptor = models`);
-    change(files[2], '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
+    change(adapterFile, '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
       '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection, input.customModels);');
-    change(files[2], '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),',
+    change(adapterFile, '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),',
       '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection, adapterOptions.settings.customModels),');
   } else {
-    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
+    change(adapterFile, '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
       '    readonly modelSelection: ModelSelection;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
-    change(files[2], `    const selectedEffort =
+    change(adapterFile, `    const selectedEffort =
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
       codexDefaultReasoningEffortOverride(input.modelSelection.model);`, `    const explicitCapabilities = readCustomModelEntries(input.customModels ?? []).find(
       (entry) => entry.slug === input.modelSelection.model && entry.capabilities !== null,
@@ -110,7 +117,7 @@ export function patchGatewayCapabilities(source) {
       : getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
         codexDefaultReasoningEffortOverride(input.modelSelection.model);`);
   }
-  change(files[2], '              modelSelection: turnInput.modelSelection,\n              hasT3Mcp:',
+  change(adapterFile, '              modelSelection: turnInput.modelSelection,\n              hasT3Mcp:',
     '              modelSelection: turnInput.modelSelection,\n              customModels: adapterOptions.settings.customModels,\n              hasT3Mcp:');
   change(files[3], 'export const ServerConfig = Schema.Struct({', `export const ServerConfig = Schema.Struct({
   /** Explicit per-instance model capabilities override bundled picker and runtime facts. */

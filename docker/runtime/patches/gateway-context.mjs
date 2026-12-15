@@ -1,8 +1,12 @@
+const claudeAdapterV2 = 'apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts';
+const claudeAdapter = 'apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts';
 export const files = [
-  'apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts',
+  claudeAdapterV2,
   'packages/contracts/src/server.ts',
   'apps/server/src/ws.ts',
 ];
+export const optionalFiles = [claudeAdapter];
+export const fileAliases = { [claudeAdapterV2]: claudeAdapter };
 export const creates = ['apps/server/src/provider/GatewayModelContext.ts'];
 export const assets = [new URL('./gateway-context.ts', import.meta.url)];
 import { readFileSync } from 'node:fs';
@@ -13,7 +17,10 @@ export function patchGatewayContext(source) {
     if (typeof next[file] !== 'string' || next[file].split(before).length !== 2) throw new Error(`The gateway-context patch no longer matches ${file}. Review the upstream source before publishing this runtime.`);
     next[file] = next[file].replace(before, after);
   };
-  change(files[0], 'import * as DocumentText from "../../provider/DocumentText.ts";',
+  const adapterFiles = [claudeAdapterV2, claudeAdapter].filter((file) => typeof next[file] === 'string');
+  if (adapterFiles.length !== 1) throw new Error(`The gateway-context patch could not locate a unique Claude adapter file (${claudeAdapterV2} or ${claudeAdapter}).`);
+  const adapterFile = adapterFiles[0];
+  change(adapterFile, 'import * as DocumentText from "../../provider/DocumentText.ts";',
     'import { applyClaudeGatewayContext, claudeGatewayContextKey } from "../../provider/GatewayModelContext.ts";\nimport * as DocumentText from "../../provider/DocumentText.ts";');
   // Stable and Nightly differ in alias and explicit-compaction environment flags.
   // Match one complete reviewed initializer, retaining its flag precedence.
@@ -62,14 +69,14 @@ export function patchGatewayContext(source) {
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
         } as ClaudeSdkSettings);`];
-  const matching = settingsVariants.filter(before => next[files[0]].includes(before));
-  if (matching.length !== 1) throw new Error(`The gateway-context patch no longer matches ${files[0]}. Review the upstream source before publishing this runtime.`);
+  const matching = settingsVariants.filter(before => next[adapterFile].includes(before));
+  if (matching.length !== 1) throw new Error(`The gateway-context patch no longer matches ${adapterFile}. Review the upstream source before publishing this runtime.`);
   const before = matching[0];
-  change(files[0], before, `  const gatewayQuerySettings = applyClaudeGatewayContext(
+  change(adapterFile, before, `  const gatewayQuerySettings = applyClaudeGatewayContext(
     input.environment, compiledSelection.apiModelId, compactQuerySettings,
   ) as typeof compactQuerySettings;
 ` + before.replaceAll('compactQuerySettings', 'gatewayQuerySettings'));
-  change(files[0], '            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
+  change(adapterFile, '            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
     `            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
             claudeGatewayContextKey(adapterOptions.environment, existing.selection.apiModelId) ===
               claudeGatewayContextKey(adapterOptions.environment, compiledSelection.apiModelId) &&`);
