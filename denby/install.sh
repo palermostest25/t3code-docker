@@ -9,7 +9,7 @@ stock_scope=system
 # The fork publishes upstream plus this repository's features (Global System
 # Prompt, Dev Boxes). T3_IMAGE_REPO=ghcr.io/dizys/t3code-docker selects plain upstream.
 image_repo=${T3_IMAGE_REPO:-ghcr.io/palermostest25/t3code-docker}
-stable_image=$image_repo:0.28.17-browser
+stable_image=$image_repo:0.28.18-browser
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 state=$root/migration-state
 upgrade_state=$root/image-upgrade
@@ -145,7 +145,7 @@ case ${1:-install} in
     # No argument takes the newest published browser image.
     version=${2:-browser}
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && version=$version-browser
-    [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || fail 'Pass a Docker tag such as 0.28.17 or browser.'
+    [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || fail 'Pass a Docker tag such as 0.28.18 or browser.'
     check_space
     candidate=$(pin_image "$image_repo:$version") || fail "Could not pin $image_repo:$version."
     # Keep the deployed copy of this script current when run from a checkout.
