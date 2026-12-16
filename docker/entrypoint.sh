@@ -498,6 +498,11 @@ covering_mount() {
 
 report_persistence() {
   local line point root
+  # A native install keeps the home on the host's own disk, with no mount.
+  if [ "${T3_NATIVE:-0}" = "1" ]; then
+    log "state and agent credentials persist in ${T3CODE_HOME} on this machine"
+    return
+  fi
   line="$(covering_mount "$T3CODE_HOME")"
   point="${line%%	*}"
   root="${line##*	}"

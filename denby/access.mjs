@@ -374,13 +374,17 @@ export function accessServer({ origin, upstream, authorize, ensureSession, passw
 if (typeof process !== 'undefined' && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { ACCESS_TEAM, ACCESS_AUD, ACCESS_EMAILS, T3_SETUP_KEY, T3_WEBUI_PASSWORD, SELF_TEST } = process.env;
   const origin = process.env.PUBLIC_ORIGIN ?? '';
-  const upstream = 'http://t3:8080';
+  // Compose reaches T3 by service name; a native install sets 127.0.0.1:8080.
+  const upstream = process.env.ACCESS_UPSTREAM || 'http://t3:8080';
+  const listenHost = process.env.ACCESS_LISTEN_HOST || '0.0.0.0';
+  const listenPort = Number(process.env.ACCESS_LISTEN_PORT || 8081);
   const emails = new Set((ACCESS_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
   if (!/^https:\/\/(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z][a-z\d-]*$/.test(origin) ||
       !/^[a-z\d](?:[a-z\d-]*[a-z\d])?$/.test(ACCESS_TEAM ?? '') ||
       !/^[a-f\d]{64}$/.test(ACCESS_AUD ?? '') || emails.size === 0 ||
       ![...emails].every(email => /^[^\s,@]+@[^\s,@]+$/.test(email)) ||
-      !/^[a-f\d]{64}$/.test(T3_SETUP_KEY ?? '')) throw Error('Invalid Access configuration');
+      !/^[a-f\d]{64}$/.test(T3_SETUP_KEY ?? '') || !/^http:\/\/[^/\s]+$/.test(upstream) ||
+      !Number.isInteger(listenPort) || listenPort < 1 || listenPort > 65535) throw Error('Invalid Access configuration');
   const issuer = 'https://' + ACCESS_TEAM + '.cloudflareaccess.com';
   const ensureSession = nativeSession({ upstream, origin, setupKey: T3_SETUP_KEY });
   if (SELF_TEST === '1') {
@@ -392,6 +396,6 @@ if (typeof process !== 'undefined' && process.argv[1] && import.meta.url === pat
   } else {
     const authorize = verifier({ issuer, audience: ACCESS_AUD, emails });
     accessServer({ origin, upstream, authorize, ensureSession,
-      password: T3_WEBUI_PASSWORD, setupKey: T3_SETUP_KEY }).listen(8081, '0.0.0.0');
+      password: T3_WEBUI_PASSWORD, setupKey: T3_SETUP_KEY }).listen(listenPort, listenHost);
   }
 }

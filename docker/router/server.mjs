@@ -52,7 +52,11 @@ const explain = (error) => {
 };
 
 let host;
-try {
+// A native install puts its own proxy in front and binds the router to loopback.
+const pinned = String(process.env.T3_SINGLE_PORT_HOST ?? "").trim();
+if (pinned) {
+  try { host = await listen(pinned); } catch (error) { fatal(explain(error)); }
+} else try {
   host = await listen("::");
 } catch (error) {
   if (error.code !== "EAFNOSUPPORT" && error.code !== "EADDRNOTAVAIL") fatal(explain(error));

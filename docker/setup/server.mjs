@@ -3544,8 +3544,10 @@ try { await globalPromptService.reconcileExisting(); }
 catch (error) { console.warn('[setup] Global System Prompt sync warning:', error?.message || error); }
 try { await devboxesService.initialize(); }
 catch (error) { console.warn('[setup] Dev boxes initialization warning:', error?.message || error); }
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[setup] listening on 0.0.0.0:${PORT}`);
+// A native install keeps this behind the router on loopback (T3_SETUP_HOST=127.0.0.1).
+const SETUP_HOST = process.env.T3_SETUP_HOST || "0.0.0.0";
+server.listen(PORT, SETUP_HOST, () => {
+  console.log(`[setup] listening on ${SETUP_HOST}:${PORT}`);
   devboxesService.startMonitor();
   // Start the storage inventory when enabled. Delay the first release lookup
   // while startup downloads run and serve the saved release cache in the meantime.
