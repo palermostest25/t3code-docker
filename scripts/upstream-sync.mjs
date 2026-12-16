@@ -18,11 +18,11 @@ export const PINNED_IMAGE_SPECS = [
     patterns: [
       {
         label: 'stable_image',
-        re: /^(stable_image=ghcr\.io\/dizys\/t3code-docker:)(\d+\.\d+\.\d+)(-browser)$/m,
+        re: /^(stable_image=\$image_repo:)(\d+\.\d+\.\d+)(-browser)$/m,
       },
       {
         label: 'update-image example',
-        re: /(Pass an upstream Docker release such as )(\d+\.\d+\.\d+)(\.)/m,
+        re: /(Pass a Docker tag such as )(\d+\.\d+\.\d+)( or browser\.)/m,
       },
     ],
   },
