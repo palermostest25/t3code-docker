@@ -6,7 +6,10 @@ root=/opt/denby-t3
 old_home=/home/t3dev
 old_unit=t3code.service
 stock_scope=system
-stable_image=ghcr.io/dizys/t3code-docker:0.28.17-browser
+# The fork publishes upstream plus this repository's features (Global System
+# Prompt, Dev Boxes). T3_IMAGE_REPO=ghcr.io/dizys/t3code-docker selects plain upstream.
+image_repo=${T3_IMAGE_REPO:-ghcr.io/palermostest25/t3code-docker}
+stable_image=$image_repo:0.28.17-browser
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 state=$root/migration-state
 upgrade_state=$root/image-upgrade
@@ -62,11 +65,12 @@ check_stack() {
   return 1
 }
 pin_image() {
-  local expected='ghcr.io/dizys/t3code-docker' pinned
+  local expected=${1%:*} pinned
+  [[ $expected =~ ^ghcr\.io/(palermostest25|dizys)/t3code-docker$ ]] || return 1
   docker pull "$1" >&2 || return 1
   pinned=$(docker image inspect "$1" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
     awk -v expected="$expected" 'index($0,expected "@sha256:")==1 {print; exit}')
-  [[ $pinned =~ ^ghcr\.io/dizys/t3code-docker@sha256:[0-9a-f]{64}$ ]] || return 1
+  [[ $pinned == "$expected"@sha256:* && ${pinned#*@sha256:} =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s\n' "$pinned"
 }
 rollback_stock() {
@@ -119,9 +123,15 @@ case ${1:-install} in
   update-image)
     [[ -f $state && $(cat "$state") == installed ]] || fail 'Migration is not active.'
     [[ ! -e $upgrade_state ]] || fail 'An image update is already pending. Run rollback-image first.'
-    version=${2:-}
-    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Pass an upstream Docker release such as 0.28.17.'
-    candidate=$(pin_image "ghcr.io/dizys/t3code-docker:${version}-browser") || fail 'Could not pin candidate image.'
+    # No argument takes the newest published browser image.
+    version=${2:-browser}
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && version=$version-browser
+    [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || fail 'Pass a Docker tag such as 0.28.17 or browser.'
+    candidate=$(pin_image "$image_repo:$version") || fail "Could not pin $image_repo:$version."
+    # Keep the deployed copy of this script current when run from a checkout.
+    if [[ $src/install.sh -ef $root/install.sh ]]; then :
+    else install -m 0755 "$src/install.sh" "$root/install.sh.next" && mv -f "$root/install.sh.next" "$root/install.sh"
+    fi
     if grep -Fxq "T3_IMAGE=$candidate" "$root/.env"; then
       printf 'That image is already active.\n'
       exit
@@ -140,11 +150,11 @@ case ${1:-install} in
     check_listener http://127.0.0.1:80/
     mv "$upgrade_state" "$root/image-backup-$(date +%s)"
     trap - EXIT
-    printf 'Upgraded and verified upstream Docker image %s.\n' "$version"
+    printf 'Upgraded and verified %s (%s).\n' "$image_repo:$version" "$candidate"
     exit
     ;;
   install) ;;
-  *) fail 'Use install, rollback, update-image VERSION, or rollback-image.' ;;
+  *) fail 'Use install, rollback, update-image [TAG], or rollback-image.' ;;
 esac
 
 [[ ! -e $state && ! -e $root/home ]] ||

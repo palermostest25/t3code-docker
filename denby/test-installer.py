@@ -32,7 +32,7 @@ case "$name" in
     fi ;;
   docker)
     case "$*" in
-      'image inspect'*) printf 'ghcr.io/dizys/t3code-docker@sha256:%064d\n' 1 ;;
+      'image inspect'*) printf 'ghcr.io/palermostest25/t3code-docker@sha256:%064d\n' "${DIGEST:-1}" ;;
       *' exec '*) echo 'Verified native session fixture' ;;
     esac ;;
   rsync) cp -a "$3" "$4" ;;
@@ -103,6 +103,19 @@ for expected, status, scope, optional_dirs in [
         assert trace.index('docker run --rm') < trace.index(f'{ctl} stop t3code.service')
         if expected == 'installed':
             assert 'T3_PORT=80' in (root / '.env').read_text()
+            # An image update from the checkout pins the fork's newest browser
+            # image, snapshots the home and refreshes the deployed script.
+            (root / 'install.sh').write_text('stale')
+            up = subprocess.run(['bash', str(src / 'install.sh'), 'update-image'], text=True,
+                                env={**env, 'DIGEST': '2'}, capture_output=True)
+            assert up.returncode == 0, up
+            assert f'T3_IMAGE=ghcr.io/palermostest25/t3code-docker@sha256:{2:064d}' in (root / '.env').read_text()
+            assert 'docker pull ghcr.io/palermostest25/t3code-docker:browser' in (base / 'trace').read_text()
+            assert not (root / 'image-upgrade').exists() and list(root.glob('image-backup-*/snapshot/.t3'))
+            assert (root / 'install.sh').read_text() == (src / 'install.sh').read_text()
+            again = subprocess.run(['bash', str(root / 'install.sh'), 'update-image', '0.28.17'], text=True,
+                                   env={**env, 'DIGEST': '2'}, capture_output=True)
+            assert again.returncode == 0 and 'already active' in again.stdout, again
             ans = subprocess.run(['bash', str(root / 'install.sh'), 'rollback'], text=True, env=env, capture_output=True)
             assert ans.returncode == 0, ans
             trace = (base / 'trace').read_text()
