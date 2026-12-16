@@ -35,7 +35,11 @@ case "$name" in
       'image inspect'*) printf 'ghcr.io/palermostest25/t3code-docker@sha256:%064d\n' "${DIGEST:-1}" ;;
       *' exec '*) echo 'Verified native session fixture' ;;
     esac ;;
-  rsync) cp -a "$3" "$4" ;;
+  rsync)
+    if [[ -x /usr/bin/rsync ]]; then exec /usr/bin/rsync "$@"; fi
+    if [[ $* == *--dry-run* ]]; then echo 'Total file size: 1,000 bytes'; exit; fi
+    cp -a "${@: -2:1}" "${@: -1}" ;;
+  df) printf 'Avail\n%s\n' "${DF_AVAIL:-999999999}" ;;
   tar)
     if [[ $1 == -tzf ]]; then /usr/bin/tar -tzf "$2"
     else /usr/bin/tar -czf "$8" -C "$6" "$9"
@@ -77,7 +81,7 @@ for expected, status, scope, optional_dirs in [
                    .replace('</dev/tty', '')
                    .replace('-C /home', f'-C {old_home.parent}'))
         (src / 'install.sh').write_text(patched)
-        names = ['apt-get', 'curl', 'docker', 'flock', 'getent', 'id', 'install', 'rsync',
+        names = ['apt-get', 'curl', 'df', 'docker', 'flock', 'getent', 'id', 'install', 'rsync',
                  'runuser', 'sleep', 'systemctl', 'tar']
         for name in names:
             stub = fake_bin / name
@@ -106,12 +110,31 @@ for expected, status, scope, optional_dirs in [
             # An image update from the checkout pins the fork's newest browser
             # image, snapshots the home and refreshes the deployed script.
             (root / 'install.sh').write_text('stale')
+            (root / 'home/projects/repo').mkdir(parents=True)
+            (root / 'home/projects/repo/main.go').write_text('code')
+            # Too little space stops before anything is pulled or stopped.
+            mark = len((base / 'trace').read_text())
+            low = subprocess.run(['bash', str(src / 'install.sh'), 'update-image'], text=True,
+                                 env={**env, 'DIGEST': '2', 'DF_AVAIL': '1000'}, capture_output=True)
+            assert low.returncode != 0 and 'Nothing was changed' in low.stderr, low
+            assert 'docker' not in (base / 'trace').read_text()[mark:], low
+            # A failed check restores the state snapshot but keeps newer project work.
+            (root / 'home/.t3/marker').write_text('before')
+            bad = subprocess.run(['bash', str(src / 'install.sh'), 'update-image'], text=True,
+                                 env={**env, 'DIGEST': '3', 'FINAL_STATUS': '500'}, capture_output=True)
+            assert bad.returncode != 0, bad
+            assert f'@sha256:{1:064d}' in (root / '.env').read_text()
+            assert list(root.glob('image-failed-*')) and not (root / 'image-upgrade').exists()
+            assert (root / 'home/projects/repo/main.go').read_text() == 'code'
+            assert (root / 'home/.t3/marker').read_text() == 'before'
             up = subprocess.run(['bash', str(src / 'install.sh'), 'update-image'], text=True,
                                 env={**env, 'DIGEST': '2'}, capture_output=True)
             assert up.returncode == 0, up
             assert f'T3_IMAGE=ghcr.io/palermostest25/t3code-docker@sha256:{2:064d}' in (root / '.env').read_text()
             assert 'docker pull ghcr.io/palermostest25/t3code-docker:browser' in (base / 'trace').read_text()
             assert not (root / 'image-upgrade').exists() and list(root.glob('image-backup-*/snapshot/.t3'))
+            assert not list(root.glob('image-backup-*/snapshot/projects'))
+            assert (root / 'home/projects/repo/main.go').read_text() == 'code'
             assert (root / 'install.sh').read_text() == (src / 'install.sh').read_text()
             again = subprocess.run(['bash', str(root / 'install.sh'), 'update-image', '0.28.17'], text=True,
                                    env={**env, 'DIGEST': '2'}, capture_output=True)

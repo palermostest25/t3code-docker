@@ -13,6 +13,15 @@ stable_image=$image_repo:0.28.17-browser
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 state=$root/migration-state
 upgrade_state=$root/image-upgrade
+# An image update can only change T3's state and the agents' configuration, so
+# the rollback snapshot holds the home's dot-entries without caches and
+# toolchains. Projects and other folders stay out: copying all of a large home
+# would not fit beside it. Restores use the same rules, so they never touch
+# anything outside the snapshot.
+snapshot_filter=(--exclude=/.cache/ --exclude=/.npm/ --exclude=/.rustup/ --exclude=/.cargo/
+  --exclude=/.local/share/mise/ --exclude=/.t3/caches/ --include='/.*' --exclude='/*')
+# Room for pulling, unpacking and extending the new image, beyond the snapshot.
+image_headroom_kb=$((5 * 1024 * 1024))
 
 fail() { printf 'T3 migration: %s\n' "$*" >&2; exit 1; }
 dc() (
@@ -73,6 +82,16 @@ pin_image() {
   [[ $pinned == "$expected"@sha256:* && ${pinned#*@sha256:} =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s\n' "$pinned"
 }
+check_space() {
+  local bytes avail need
+  bytes=$(rsync -a --dry-run --stats "${snapshot_filter[@]}" "$root/home/" "$root/.size-probe/" |
+    awk -F': ' '/^Total file size/ {gsub(/[^0-9]/, "", $2); print $2}')
+  [[ $bytes =~ ^[0-9]+$ ]] || fail 'Could not measure the T3 state snapshot.'
+  avail=$(df --output=avail -k "$root" | tail -n 1)
+  need=$((bytes / 1024 + image_headroom_kb))
+  (( avail >= need )) ||
+    fail "An image update needs $((need / 1048576 + 1)) GiB free ($((bytes / 1073741824)) GiB snapshot plus the new image); only $((avail / 1048576)) GiB is free. Nothing was changed."
+}
 rollback_stock() {
   if [[ -f $root/.env ]]; then
     dc down || return 1
@@ -87,11 +106,9 @@ rollback_stock() {
 rollback_image() {
   local snapshot=$upgrade_state/snapshot
   dc stop || return 1
-  if [[ -e $snapshot && ! -e $upgrade_state/failed-home ]]; then
-    mv "$root/home" "$upgrade_state/failed-home" || return 1
-  fi
-  if [[ -e $snapshot ]]; then
-    mv "$snapshot" "$root/home" || return 1
+  # Only complete snapshots are ever renamed into the journal.
+  if [[ -d $snapshot ]]; then
+    rsync -aHAX --numeric-ids --delete "${snapshot_filter[@]}" "$snapshot/" "$root/home/" || return 1
   fi
   cp "$upgrade_state/env" "$root/.env.next" &&
     mv "$root/.env.next" "$root/.env" &&
@@ -123,10 +140,13 @@ case ${1:-install} in
   update-image)
     [[ -f $state && $(cat "$state") == installed ]] || fail 'Migration is not active.'
     [[ ! -e $upgrade_state ]] || fail 'An image update is already pending. Run rollback-image first.'
+    # A snapshot interrupted before it was journaled is incomplete and unused.
+    rm -rf "$root"/.upgrade.*
     # No argument takes the newest published browser image.
     version=${2:-browser}
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && version=$version-browser
     [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || fail 'Pass a Docker tag such as 0.28.17 or browser.'
+    check_space
     candidate=$(pin_image "$image_repo:$version") || fail "Could not pin $image_repo:$version."
     # Keep the deployed copy of this script current when run from a checkout.
     if [[ $src/install.sh -ef $root/install.sh ]]; then :
@@ -140,7 +160,7 @@ case ${1:-install} in
     cp "$root/.env" "$pending/env"
     dc stop
     trap 'dc up -d || true' EXIT
-    rsync -aHAX --numeric-ids "$root/home/" "$pending/snapshot/"
+    rsync -aHAX --numeric-ids "${snapshot_filter[@]}" "$root/home/" "$pending/snapshot/"
     mv "$pending" "$upgrade_state"
     trap 'result=$?; if (( result != 0 )); then rollback_image || printf "Recovery required: run %s/install.sh rollback-image\n" "$root" >&2; fi' EXIT
     set_config T3_IMAGE "$candidate"
@@ -148,8 +168,14 @@ case ${1:-install} in
     dc up -d --pull never
     check_stack
     check_listener http://127.0.0.1:80/
+    previous=$(sed -n 's/^T3_IMAGE=//p' "$upgrade_state/env")
+    # One verified backup is enough; older ones only fill the disk.
+    rm -rf "$root"/image-backup-*
     mv "$upgrade_state" "$root/image-backup-$(date +%s)"
     trap - EXIT
+    # The old base image and the replaced sudo layer are no longer used.
+    if [[ -n $previous && $previous != "$candidate" ]]; then docker image rm "$previous" > /dev/null 2>&1 || true; fi
+    docker image prune -f > /dev/null 2>&1 || true
     printf 'Upgraded and verified %s (%s).\n' "$image_repo:$version" "$candidate"
     exit
     ;;
