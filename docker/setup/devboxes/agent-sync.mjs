@@ -42,7 +42,12 @@ export function renderDevBoxSkill(machines = [], runtimeMap = new Map()) {
     const caps = rt?.capabilities?.length ? rt.capabilities.join(', ') : m.os === 'windows' ? 'desktop, shell, files' : 'shell, files';
     const screen = rt?.screen?.width && rt?.screen?.height ? ` · ${rt.screen.width}x${rt.screen.height}` : '';
     const notes = m.notes ? ` — ${m.notes}` : '';
-    return `- \`${m.id}\` (**${m.name}**, ${m.os}${screen}, capabilities: ${caps})${notes}`;
+    const kind = m.kind === 'dedicated'
+      ? (m.os === 'windows'
+        ? ', dedicated: nobody else uses it, you run as administrator and UAC approves elevation without a prompt'
+        : ', dedicated: nobody else uses it')
+      : ', personal: a person uses it too, so leave their windows and files alone';
+    return `- \`${m.id}\` (**${m.name}**, ${m.os}${screen}${kind}, capabilities: ${caps})${notes}`;
   });
 
   const inventorySection = rows.length

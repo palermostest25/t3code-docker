@@ -565,6 +565,11 @@ html.tc-locked { overflow: hidden; }
   animation: tc-slide-in var(--dur-base) cubic-bezier(0.32, 0.72, 0, 1); }
 .tc-layer--center { align-items: center; justify-content: center; padding: 1rem; }
 .tc-layer--center > .tc-dialog { position: relative; z-index: 1; animation: tc-pop var(--dur-base) ease-out; max-height: calc(100% - 32px); overflow: auto; }
+/* A sheet opened in the centre (the Dev boxes forms) floats above its backdrop
+   like a dialog; without this the blurred backdrop paints over it. */
+.tc-layer--center > .tc-sheet { position: relative; z-index: 1; animation: tc-pop var(--dur-base) ease-out; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-2xl); box-shadow: var(--shadow-dialog); }
+.tc-layer--center > .tc-sheet > .tc-sheet-body { min-height: 0; overflow-y: auto; }
 .tc-layer--center > .tc-error-dialog { display: flex; flex-direction: column; overflow: hidden; }
 .tc-error-dialog .tc-dialog-body { min-height: 0; overflow-y: auto; }
 .tc-error-dialog .tc-dialog-foot { flex: none; }
@@ -587,6 +592,8 @@ html.tc-locked { overflow: hidden; }
   :where(:root[data-compact]) .tc-layer--center > .tc-dialog { width: 100%; max-width: none; border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; max-height: 88%;
     animation: tc-rise-sheet 300ms cubic-bezier(0.32, 0.72, 0, 1); padding-bottom: env(safe-area-inset-bottom, 0px); }
   :where(:root[data-compact]) .tc-layer--center > .tc-dialog .tc-dialog-foot { flex-direction: column-reverse; }
+  :where(:root[data-compact]) .tc-layer--center > .tc-sheet { width: 100%; max-width: none; max-height: 88%; border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    animation: tc-rise-sheet 300ms cubic-bezier(0.32, 0.72, 0, 1); padding-bottom: env(safe-area-inset-bottom, 0px); }
   /* Every dialog rising from the bottom carries a sheet's handle. */
   :where(:root[data-compact]) .tc-layer--center > .tc-dialog::before { content: ""; display: block; width: 2.25rem; height: 0.25rem; margin: 0.5rem auto 0; border-radius: 2px; background: var(--border-strong); }
   /* No keyboard here to name keys for. */

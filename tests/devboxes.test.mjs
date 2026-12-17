@@ -189,6 +189,49 @@ test('onboarding installers generate valid Windows, Linux, and macOS scripts wit
   }
 });
 
+test('a dedicated Windows machine signs itself in, skips UAC prompts and runs the agent elevated; a personal one undoes that', async () => {
+  const { validateDevBoxInput } = await import('../docker/setup/devboxes/store.mjs');
+  const normalizeDevBox = (input, existing = null) => validateDevBoxInput(input, { existing });
+  const base = { id: 'win-vm', name: 'Windows VM', os: 'windows', host: '192.168.1.50', port: 3847, token: 'a'.repeat(64) };
+  assert.equal(normalizeDevBox(base).kind, 'personal', 'existing machines stay personal');
+  assert.equal(normalizeDevBox({ ...base, kind: 'Dedicated' }).kind, 'dedicated');
+  assert.throws(() => normalizeDevBox({ ...base, kind: 'server' }), /machine type/);
+  assert.equal(normalizeDevBox({ name: 'x' }, { ...normalizeDevBox(base), kind: 'dedicated' }).kind, 'dedicated', 'an edit keeps the type');
+
+  const personal = generateInstaller(normalizeDevBox(base)).script;
+  const dedicated = generateInstaller(normalizeDevBox({ ...base, kind: 'dedicated' })).script;
+  assert.match(personal, /-RunLevel Limited/);
+  assert.doesNotMatch(personal, /Read-Host|AutoAdminLogon -Value '1'|ConsentPromptBehaviorAdmin -Value 0/);
+  assert.match(personal, /Test-Path -LiteralPath \$T3UnattendedMarker/, 'personal re-install undoes a dedicated one');
+
+  assert.match(dedicated, /-RunLevel Highest/);
+  // Every check runs before the first file is written.
+  const firstWrite = dedicated.indexOf('New-Item -ItemType Directory -Path $InstallDir');
+  for (const check of ['throw \'This is a dedicated agent machine', "PrincipalSource)\" -ne 'Local'", 'Read-Host -AsSecureString', '[T3DevBoxLogon]::Check(']) {
+    const at = dedicated.indexOf(check);
+    assert.ok(at > 0 && at < firstWrite, `${check} comes before anything is written`);
+  }
+  // The password goes to the LSA store, never into the registry as text.
+  assert.match(dedicated, /\[T3DevBoxLogon\]::Store\('DefaultPassword', \$T3Password\)/);
+  assert.doesNotMatch(dedicated, /-Name DefaultPassword -Value/);
+  assert.match(dedicated, /Remove-ItemProperty -LiteralPath \$T3Winlogon -Name \$T3Name/);
+  assert.match(dedicated, /AutoAdminLogon -Value '1'/);
+  assert.match(dedicated, /ConsentPromptBehaviorAdmin -Value 0 -Type DWord/);
+  assert.match(dedicated, /powercfg \/hibernate off/);
+  assert.match(dedicated, /CONSOLELOCK 0/);
+  // The script embedded in the one-liner is the one shown.
+  const inst = generateInstaller(normalizeDevBox({ ...base, kind: 'dedicated' }));
+  const b64 = inst.oneLiner.match(/FromBase64String\('([^']+)'\)/)[1];
+  assert.equal(gunzipSync(Buffer.from(b64, 'base64')).toString('utf8'), inst.script);
+  // The one-liner is passed to powershell -Command inside double quotes.
+  assert.ok(!b64.includes('"'));
+
+  const { renderDevBoxSkill } = await import('../docker/setup/devboxes/agent-sync.mjs');
+  const skill = renderDevBoxSkill([normalizeDevBox({ ...base, kind: 'dedicated' }), normalizeDevBox({ ...base, id: 'desk', name: 'Desk' })]);
+  assert.match(skill, /win-vm.*dedicated: nobody else uses it, you run as administrator/);
+  assert.match(skill, /desk.*personal: a person uses it too/);
+});
+
 test('devboxes service persists machines, redacts secrets, syncs skill & MCP, and recovers from transient failures', async () => {
   const f = await makeFixture();
   let mock = null;

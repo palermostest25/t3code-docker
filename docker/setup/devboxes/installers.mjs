@@ -865,15 +865,175 @@ if __name__ == "__main__":
 `;
 }
 
+// Windows dedicated agent machines. Everything here is plain PowerShell with no
+// backslash escapes for JavaScript, so it is kept as raw text.
+//
+// T3DevBoxLogon checks a password the way Windows does at the sign-in screen
+// (LogonUser) and keeps the automatic sign-in password where Winlogon reads it:
+// the LSA secret DefaultPassword, encrypted by Windows, as Microsoft's own
+// Autologon tool stores it, never as plain text in the registry.
+const WINDOWS_LOGON_TYPE = String.raw`if (-not ('T3DevBoxLogon' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class T3DevBoxLogon {
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern bool LogonUser(string user, string domain, string password, int type, int provider, out IntPtr token);
+  [DllImport("kernel32.dll")]
+  static extern bool CloseHandle(IntPtr handle);
+  [StructLayout(LayoutKind.Sequential)]
+  struct LsaString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct LsaAttributes { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+  [DllImport("advapi32.dll")]
+  static extern uint LsaOpenPolicy(IntPtr system, ref LsaAttributes attributes, uint access, out IntPtr policy);
+  [DllImport("advapi32.dll")]
+  static extern uint LsaStorePrivateData(IntPtr policy, ref LsaString key, IntPtr data);
+  [DllImport("advapi32.dll")]
+  static extern uint LsaNtStatusToWinError(uint status);
+  [DllImport("advapi32.dll")]
+  static extern uint LsaClose(IntPtr policy);
+
+  public static bool Check(string user, string password) {
+    IntPtr token;
+    if (!LogonUser(user, ".", password, 2, 0, out token)) return false;
+    CloseHandle(token);
+    return true;
+  }
+
+  static LsaString Make(string value) {
+    LsaString result = new LsaString();
+    result.Buffer = Marshal.StringToHGlobalUni(value);
+    result.Length = (ushort)(value.Length * 2);
+    result.MaximumLength = (ushort)((value.Length + 1) * 2);
+    return result;
+  }
+
+  // Stores an LSA secret, or deletes it when value is null.
+  public static void Store(string key, string value) {
+    LsaAttributes attributes = new LsaAttributes();
+    attributes.Length = Marshal.SizeOf(typeof(LsaAttributes));
+    IntPtr policy;
+    uint status = LsaOpenPolicy(IntPtr.Zero, ref attributes, 0x000F0FFF, out policy);
+    if (status != 0) throw new Win32Exception((int)LsaNtStatusToWinError(status));
+    LsaString keyString = Make(key);
+    LsaString dataString = new LsaString();
+    IntPtr data = IntPtr.Zero;
+    try {
+      if (value != null) {
+        dataString = Make(value);
+        data = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(LsaString)));
+        Marshal.StructureToPtr(dataString, data, false);
+      }
+      status = LsaStorePrivateData(policy, ref keyString, data);
+      // Deleting a secret that is not there is fine.
+      if (status != 0 && !(value == null && status == 0xC0000034)) throw new Win32Exception((int)LsaNtStatusToWinError(status));
+    } finally {
+      LsaClose(policy);
+      Marshal.FreeHGlobal(keyString.Buffer);
+      if (data != IntPtr.Zero) {
+        Marshal.Copy(new byte[dataString.MaximumLength], 0, dataString.Buffer, dataString.MaximumLength);
+        Marshal.FreeHGlobal(dataString.Buffer);
+        Marshal.FreeHGlobal(data);
+      }
+    }
+  }
+}
+'@
+}
+$T3Winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$T3UacPolicy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$T3IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$T3UnattendedMarker = Join-Path (Join-Path $env:LOCALAPPDATA 'T3DevBox') 'unattended.json'
+`;
+
+// Runs before anything is written: a dedicated machine needs an elevated
+// PowerShell, a local account, and that account's real password.
+const WINDOWS_DEDICATED_CHECKS = String.raw`if (-not $T3IsAdmin) {
+  throw 'This is a dedicated agent machine: open PowerShell with "Run as administrator" and paste the command again. Nothing was changed.'
+}
+$T3LocalUser = Get-LocalUser -Name $env:USERNAME -ErrorAction SilentlyContinue
+if (-not $T3LocalUser -or "$($T3LocalUser.PrincipalSource)" -ne 'Local') {
+  throw "Signing in by itself needs a local Windows account, and $env:USERNAME is a Microsoft, work or domain account. Create a local administrator account for agents (Settings > Accounts > Other users), sign in as it, and run this again. Nothing was changed."
+}
+$T3Password = $null
+for ($T3Try = 1; $T3Try -le 3 -and $null -eq $T3Password; $T3Try++) {
+  $T3Secure = Read-Host -AsSecureString "Windows password for $env:USERNAME (kept encrypted by Windows, so this machine signs itself in after every restart)"
+  $T3Bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($T3Secure)
+  try { $T3Plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($T3Bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($T3Bstr) }
+  if ([T3DevBoxLogon]::Check($env:USERNAME, $T3Plain)) { $T3Password = $T3Plain } else { Write-Warning 'That password does not sign in to this account. Try again.' }
+  $T3Plain = $null
+}
+if ($null -eq $T3Password) { throw 'The password did not work three times. Nothing was changed.' }
+`;
+
+// After the agent is installed: sign in by itself, approve UAC without a
+// prompt, and never sleep, hibernate or lock.
+const WINDOWS_DEDICATED_APPLY = String.raw`[T3DevBoxLogon]::Store('DefaultPassword', $T3Password)
+$T3Password = $null
+Set-ItemProperty -LiteralPath $T3Winlogon -Name AutoAdminLogon -Value '1' -Type String
+Set-ItemProperty -LiteralPath $T3Winlogon -Name DefaultUserName -Value $env:USERNAME -Type String
+Set-ItemProperty -LiteralPath $T3Winlogon -Name DefaultDomainName -Value $env:COMPUTERNAME -Type String
+# A plain-text password or a sign-in count left by another tool would win over ours.
+foreach ($T3Name in 'DefaultPassword', 'AutoLogonCount') { Remove-ItemProperty -LiteralPath $T3Winlogon -Name $T3Name -ErrorAction SilentlyContinue }
+
+# Remember the UAC setting this replaces, once, so a personal re-install can put it back.
+if (-not (Test-Path -LiteralPath $T3UnattendedMarker)) {
+  $T3Previous = (Get-ItemProperty -LiteralPath $T3UacPolicy -Name ConsentPromptBehaviorAdmin -ErrorAction SilentlyContinue).ConsentPromptBehaviorAdmin
+  @{ consentPromptBehaviorAdmin = $T3Previous } | ConvertTo-Json | Set-Content -LiteralPath $T3UnattendedMarker -Encoding UTF8
+}
+# UAC stays on, but administrators are elevated without a prompt to click.
+Set-ItemProperty -LiteralPath $T3UacPolicy -Name ConsentPromptBehaviorAdmin -Value 0 -Type DWord
+Remove-ItemProperty -LiteralPath $T3UacPolicy -Name InactivityTimeoutSecs -ErrorAction SilentlyContinue
+
+foreach ($T3Setting in 'standby-timeout-ac', 'standby-timeout-dc', 'hibernate-timeout-ac', 'hibernate-timeout-dc', 'monitor-timeout-ac', 'monitor-timeout-dc') {
+  powercfg /change $T3Setting 0 | Out-Null
+}
+powercfg /hibernate off 2>$null | Out-Null
+powercfg /setacvalueindex SCHEME_CURRENT SUB_NONE CONSOLELOCK 0 2>$null | Out-Null
+powercfg /setdcvalueindex SCHEME_CURRENT SUB_NONE CONSOLELOCK 0 2>$null | Out-Null
+powercfg /setactive SCHEME_CURRENT 2>$null | Out-Null
+Set-ItemProperty -LiteralPath 'HKCU:\Control Panel\Desktop' -Name ScreenSaveActive -Value '0'
+Set-ItemProperty -LiteralPath 'HKCU:\Control Panel\Desktop' -Name ScreenSaverIsSecure -Value '0'
+# No "finish setting up your device" screens over the desktop after updates.
+$T3Engagement = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'
+New-Item -Path $T3Engagement -Force | Out-Null
+Set-ItemProperty -LiteralPath $T3Engagement -Name ScoobeSystemSettingEnabled -Value 0 -Type DWord
+
+Write-Host "Dedicated agent machine: $env:USERNAME signs in by itself after restarts, UAC approves without a prompt, sleep and the lock screen are off, and the agent runs as administrator." -ForegroundColor Green
+Write-Host 'Use the VM console, not Remote Desktop: disconnecting Remote Desktop locks the session until the next restart.' -ForegroundColor Yellow
+`;
+
+// A machine changed back to personal undoes the dedicated sign-in and UAC
+// settings it was given (sleep settings are left as they are).
+const WINDOWS_PERSONAL_UNDO = String.raw`if (Test-Path -LiteralPath $T3UnattendedMarker) {
+  if ($T3IsAdmin) {
+    $T3Saved = Get-Content -LiteralPath $T3UnattendedMarker -Raw | ConvertFrom-Json
+    [T3DevBoxLogon]::Store('DefaultPassword', $null)
+    Set-ItemProperty -LiteralPath $T3Winlogon -Name AutoAdminLogon -Value '0' -Type String
+    $T3Value = if ($null -ne $T3Saved.consentPromptBehaviorAdmin) { [int]$T3Saved.consentPromptBehaviorAdmin } else { 5 }
+    Set-ItemProperty -LiteralPath $T3UacPolicy -Name ConsentPromptBehaviorAdmin -Value $T3Value -Type DWord
+    Remove-Item -LiteralPath $T3UnattendedMarker -Force
+    Write-Host 'Turned off the automatic sign-in and prompt-free UAC from the earlier dedicated setup.' -ForegroundColor Green
+  } else {
+    Write-Warning 'This machine was set up as a dedicated agent machine. Run this again as Administrator to turn off its automatic sign-in and prompt-free UAC.'
+  }
+}
+`;
+
 export function generateWindowsInstaller(machine) {
   const port = Number(machine.port || 3847);
   const token = String(machine.token);
   const agentB64 = Buffer.from(windowsAgentPs1(), 'utf8').toString('base64');
+  const dedicated = machine.kind === 'dedicated';
   const script = `# T3 Code Remote Dev Box Installer for Windows
 # Machine: ${machine.name} (${machine.id})
-# Run in PowerShell on the target Windows desktop (Administrator recommended for Firewall + URLACL).
+# Type: ${dedicated ? 'dedicated agent machine (signs in by itself, no UAC prompts, never sleeps)' : 'personal computer'}
+# Run in PowerShell on the target Windows desktop (Administrator ${dedicated ? 'required' : 'recommended for Firewall + URLACL'}).
 $ErrorActionPreference = 'Stop'
 
+${WINDOWS_LOGON_TYPE}${dedicated ? WINDOWS_DEDICATED_CHECKS : ''}
 $InstallDir = Join-Path $env:LOCALAPPDATA 'T3DevBox'
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
@@ -926,10 +1086,14 @@ if ($isAdmin) {
 $taskName = 'T3DevBoxAgent'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \`"$WatchdogPath\`" -AgentPath \`"$AgentPath\`" -ConfigPath \`"$ConfigPath\`" -LogPath \`"$LogPath\`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME"
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel ${dedicated ? 'Highest' : 'Limited'}
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0) -MultipleInstances IgnoreNew
 
 try { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue } catch {}
+# An agent from an earlier install still holds the port; stop it so the new one can start.
+Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($InstallDir) } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
 
@@ -949,7 +1113,8 @@ for ($i = 0; $i -lt 15; $i++) {
 if (-not $ok) {
   Write-Warning "Agent task started, but http://127.0.0.1:${port}/health did not answer yet. Check $LogPath."
 }
-`;
+
+${dedicated ? WINDOWS_DEDICATED_APPLY : WINDOWS_PERSONAL_UNDO}`;
 
   const compressed = gzipSync(Buffer.from(script, 'utf8')).toString('base64');
   const oneLiner =

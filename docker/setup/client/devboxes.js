@@ -7,6 +7,11 @@ const T3DevBoxesUI = (() => {
   const M = T3Model;
 
   const OS_LABELS = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
+    const kindHint = (kind, os) => kind === 'dedicated'
+    ? (os === 'windows'
+      ? 'Always on and used only by agents, like a VM. The installer signs this account in by itself after every restart (it asks for its password once), approves UAC without a prompt, turns off sleep and the lock screen, and runs the agent as administrator. Needs a local Windows account that is an administrator.'
+      : 'Always on and used only by agents, like a VM. Agents are told nobody else uses it.')
+    : 'A computer someone also uses. Nothing about sign-in, sleep or UAC changes, and agents are told to leave your windows and files alone.';
 
   const slugify = value =>
     String(value || '')
@@ -86,7 +91,8 @@ const T3DevBoxesUI = (() => {
               </div>
               <pre class="tc-db-code"><code>${current.oneLiner}</code></pre>
             </div>
-            ${machine.os === 'windows' ? html`<p class="tc-hint">Tip: Open <strong>PowerShell as Administrator</strong> on the Windows VM and paste the command above. It sets up Windows Firewall, URLACL, and an interactive logon task so screenshots, mouse, and keyboard work in Session 1 and survive reboots.</p>` : ''}
+            ${machine.os === 'windows' ? html`<p class="tc-hint">Open <strong>PowerShell as Administrator</strong> on ${machine.name}, signed in as the account agents should use, and paste the command above. It sets up Windows Firewall, URLACL, and a task that starts the agent on your desktop, so screenshots, mouse, and keyboard work and survive reboots.</p>` : ''}
+            ${machine.os === 'windows' && machine.kind === 'dedicated' ? html`<p class="tc-hint"><strong>Dedicated agent machine:</strong> the installer asks for this account's Windows password once, checks it, and stores it encrypted by Windows (the LSA store, as Microsoft's Autologon does) so the machine signs itself in after every restart. It also makes UAC approve elevation without a prompt, turns off sleep, hibernation, the screen saver and the lock screen, and runs the agent as administrator. Don't connect with Remote Desktop afterwards: disconnecting locks the session and agents lose the screen until the next restart. Use your hypervisor's console instead.</p>` : ''}
             <details class="tc-db-details">
               <summary class="tc-hint">View full installation script (${current.filename})</summary>
               <pre class="tc-db-code tc-db-code--tall"><code>${current.script}</code></pre>
@@ -146,6 +152,7 @@ const T3DevBoxesUI = (() => {
         id: existing?.id || '',
         idTouched: Boolean(existing),
         os: existing?.os || 'windows',
+        kind: existing?.kind || 'personal',
         host: existing?.host || '',
         port: String(existing?.port || 3847),
         protocol: existing?.protocol || 'http',
@@ -179,6 +186,14 @@ const T3DevBoxesUI = (() => {
                 <input class="tc-input tc-mono" id="db-id" name="id" type="text" required placeholder="windows-11-dev-vm" value="${draft.id}"${mode === 'edit' || saving ? raw(' disabled') : ''}>
               </label>
             </div>
+            <label class="tc-form-field">
+              <span class="tc-label">Type of machine</span>
+              <select class="tc-input" name="kind" id="db-kind"${saving ? raw(' disabled') : ''}>
+                <option value="personal"${draft.kind === 'personal' ? raw(' selected') : ''}>My own PC</option>
+                <option value="dedicated"${draft.kind === 'dedicated' ? raw(' selected') : ''}>Dedicated agent VM (always on)</option>
+              </select>
+              <span class="tc-hint" id="db-kind-hint">${kindHint(draft.kind, draft.os)}</span>
+            </label>
             <div class="tc-db-form-row tc-db-form-row--3">
               <label class="tc-form-field">
                 <span class="tc-label">Operating system</span>
@@ -222,6 +237,10 @@ const T3DevBoxesUI = (() => {
         if (!el?.name) return;
         draft[el.name] = el.value;
         if (el.name === 'id') draft.idTouched = true;
+        if (el.name === 'kind' || el.name === 'os') {
+          const hint = layer.panel.querySelector('#db-kind-hint');
+          if (hint) hint.textContent = kindHint(draft.kind, draft.os);
+        }
         if (el.name === 'name' && mode === 'add' && !draft.idTouched) {
           draft.id = slugify(el.value);
           const idInput = layer.panel.querySelector('#db-id');
@@ -242,6 +261,7 @@ const T3DevBoxesUI = (() => {
           id: draft.id.trim(),
           name: draft.name.trim(),
           os: draft.os,
+          kind: draft.kind,
           host: draft.host.trim(),
           port: Number(draft.port),
           protocol: draft.protocol,
@@ -261,7 +281,10 @@ const T3DevBoxesUI = (() => {
           tone: 'ok',
           detail: 'Synced to all installed agents (t3-devbox MCP + CLI + skill).',
         });
-        if (mode === 'add' && res.data.installer) {
+        // A new machine, or one whose type or OS changed, needs the installer
+        // run (again) on it.
+        const rerun = mode === 'add' || existing.kind !== draft.kind || existing.os !== draft.os;
+        if (rerun && res.data.installer) {
           openInstallerSheet(res.data.machine, res.data.installer);
         }
       });
@@ -353,6 +376,7 @@ const T3DevBoxesUI = (() => {
               <div class="tc-db-title-row">
                 <strong>${m.name}</strong>
                 <span class="tc-badge tc-badge--outline tc-badge--sm">${OS_LABELS[m.os] || m.os}</span>
+                ${m.kind === 'dedicated' ? html`<span class="tc-badge tc-badge--outline tc-badge--sm">Dedicated</span>` : ''}
                 <span class="tc-badge tc-badge--${tone} tc-badge--sm">${statusText}</span>
               </div>
               <span class="tc-hint tc-mono">${m.id} · ${m.baseUrl}${screen ? ' · ' + screen : ''}${caps.length ? ' · ' + caps.join(', ') : ''}</span>

@@ -7,6 +7,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { writeFileAtomic } from '../atomic-write.mjs';
 
 export const DEVBOX_OS = Object.freeze(['windows', 'linux', 'macos']);
+// personal: someone uses this machine too, so it keeps asking before admin
+// changes. dedicated: an always-on machine (usually a VM) that only agents use;
+// on Windows its installer signs in by itself, approves UAC without a prompt,
+// never sleeps or locks, and runs the agent as administrator.
+export const DEVBOX_KINDS = Object.freeze(['personal', 'dedicated']);
 export const DEVBOX_PROTOCOLS = Object.freeze(['http', 'https']);
 export const DEFAULT_DEVBOX_PORT = 3847;
 
@@ -54,6 +59,10 @@ export function validateDevBoxInput(input, { existing = null } = {}) {
   if (!DEVBOX_OS.includes(os)) {
     throw problem('invalid', `Unsupported OS '${os}'. Choose windows, linux, or macos.`);
   }
+  const kind = String(input.kind ?? existing?.kind ?? 'personal').trim().toLowerCase();
+  if (!DEVBOX_KINDS.includes(kind)) {
+    throw problem('invalid', `Unsupported machine type '${kind}'. Choose personal or dedicated.`);
+  }
   const rawHost = String(input.host ?? existing?.host ?? '').trim();
   if (!rawHost || !HOST_RE.test(rawHost) || rawHost.includes('://') || rawHost.includes('/') || rawHost.includes('@')) {
     throw problem('invalid', 'Enter a valid hostname or IP address without http:// or paths.');
@@ -79,6 +88,7 @@ export function validateDevBoxInput(input, { existing = null } = {}) {
     id,
     name,
     os,
+    kind,
     host: rawHost,
     port,
     protocol,
