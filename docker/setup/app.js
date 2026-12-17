@@ -1644,6 +1644,47 @@
     </div>`;
   };
 
+  // A native install (t3code-web): the whole of this server, T3 Code with this
+  // console, its agents' tools and its packages, as one release. Root's
+  // updater installs it; this card asks it to and shows what it reports.
+  const NATIVE_STATE = {
+    unchecked: 'Not checked yet',
+    checking: 'Checking for a new release',
+    current: 'Up to date',
+    available: 'A new release is available',
+    updating: 'Updating',
+    updated: 'Updated',
+    failed: 'The last update didn’t finish',
+  };
+  const nativeCard = (s, n) => {
+    const nu = s.nativeUpdate;
+    if (!nu) return '';
+    const busy = nu.phase === 'checking' || nu.phase === 'updating' || Boolean(ui.nativeSubmitting);
+    const behind = nu.latest && nu.installed && nu.latest !== nu.installed;
+    const state = ui.nativeSubmitting === 'update' ? 'Starting the update' : ui.nativeSubmitting === 'check' ? 'Asking for a check'
+      : nu.pending ? 'Waiting for the updater to start'
+      : nu.phase === 'updating' && nu.message ? nu.message
+      : nu.phase === 'updated' && nu.message ? nu.message
+      : NATIVE_STATE[nu.phase] || nu.phase;
+    const when = nu.checkedAt && !busy ? ' · checked ' + M.relTime(nu.checkedAt, n) : '';
+    return html`<div class="tc-group" data-key="native-update">
+      <div class="tc-row">
+        <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('server')}</span>
+        <div class="tc-row-main" role="status" aria-live="polite">
+          <div class="tc-row-title"><span class="tc-row-name">Release</span><span class="tc-version tc-mono">${nu.installed || 'unknown release'}${behind ? html` <span class="tc-version-arrow" aria-label="to">→</span> ${nu.latest}` : ''}</span>${busy ? html`<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>${nu.phase === 'checking' || ui.nativeSubmitting === 'check' ? 'Checking' : 'Updating'}</span>` : ''}</div>
+          <span class="tc-status">${nu.phase === 'failed' ? dot('danger') : behind && !busy ? dot('info') : ''}<span class="tc-status-text"><span>${state}</span>${when}</span></span>
+        </div>
+        <div class="tc-row-actions tc-row-actions--wrap">
+          <button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-cmd="native.check" data-key="native-check"${busy || !nu.canRequest ? raw(' disabled') : ''}>${icon('refresh-cw')}Check</button>
+          <button class="${cx('tc-btn tc-btn--sm', behind && 'tc-btn--primary')}" type="button" data-cmd="native.update" data-key="native-update-now"${busy || !nu.canRequest ? raw(' disabled') : ''}>${icon('circle-arrow-up')}Update now</button>
+        </div>
+      </div>
+      ${nu.phase === 'failed' && nu.message ? html`<div class="tc-runtime-notes">${notice('danger', 'circle-alert', 'The last update didn’t finish', nu.message + ' The version before it is still running.')}</div>` : ''}
+      ${!nu.canRequest ? html`<div class="tc-runtime-notes">${notice('warn', 'terminal', 'This page can’t ask for updates yet', html`Run this once as root on the server, then reload: <code>/usr/local/lib/t3code-native/install.sh update</code>`)}</div>` : ''}
+      <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>T3 Code, this console, agents’ tools and system packages update together${nu.autoUpdate === false ? '. Daily updates are off' : ', by themselves every day at 4am'}. During an update T3 Code restarts for a minute and this page reconnects; if the new release doesn’t come up, the previous one is put back.</span></div>
+    </div>`;
+  };
+
   // Each category's switch, as the Updates page shows it: what it covers, its
   // schedule in a sentence, and a way to change that schedule.
   // In the page's own order: T3 Code, then the agents, then the tools, then skills.
@@ -1683,6 +1724,7 @@
       ${pageNotices('updates')}
       ${failures.length ? notice('warn', 'globe', M.plural(failures.length, 'source') + (failures.length === 1 ? ' couldn’t be checked' : ' couldn’t be checked'),
         'Their last known releases are shown below.', html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="updates.failures" data-key="updates-failures">Details</button>`) : ''}
+      ${s.nativeUpdate ? section('up-native', 'This server', nativeCard(s, n)) : ''}
       <section class="tc-section" aria-label="T3 Code" data-key="up-t3">${runtimeCard(s) || html`<div class="tc-group"><div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">This T3 Code doesn’t report its release, so it updates with the image.</span></div></div>`}</section>
       ${section('up-available', 'Agents and tools', html`<div class="tc-group">
         ${view.available.length || view.held.length ? html`<div class="tc-list">${view.available.map((row) => resourceRow(row))}${view.held.map((row) => resourceRow(Object.assign({}, row, { action: null, status: { dot: null, text: row.held.text } })))}</div>`
@@ -3204,6 +3246,48 @@
     } finally { ui.runtimeSubmitting = false; render(); }
   };
 
+  // Asks root's updater (native installs) for a check or an update, then
+  // follows its report. An update restarts T3 Code and this console with it,
+  // so failed polls in the meantime are expected; the page keeps trying.
+  const askNative = async (kind) => {
+    if (ui.nativeSubmitting) return;
+    if (state.route !== 'updates') go('updates');
+    if (kind === 'update') {
+      const ok = await Kit.confirm({
+        title: 'Update this server now?',
+        body: 'The newest release of T3 Code, this console and the tools agents use is downloaded and installed.',
+        consequences: [
+          { icon: 'refresh-cw', text: 'T3 Code restarts for about a minute; open apps and this page reconnect by themselves.' },
+          { icon: 'circle-stop', text: 'Any agent turn in progress stops.' },
+          { icon: 'shield-check', text: 'If the new release doesn’t come up, the previous one is put back.' },
+        ],
+        confirm: 'Update now',
+        tone: 'primary',
+      });
+      if (!ok) return;
+    }
+    ui.nativeSubmitting = kind;
+    render();
+    const res = await api(kind === 'update' ? '/native/update' : '/native/check', { body: {} });
+    ui.nativeSubmitting = null;
+    if (!res.ok) { render(); Kit.toast(kind === 'update' ? 'Could not start the update' : 'Could not check for updates', { tone: 'danger', detail: res.error }); return; }
+    if (res.data && res.data.status) state.status = Object.assign({}, state.status, { nativeUpdate: res.data.status });
+    render();
+    const deadline = now() + 30 * 60_000;
+    const watch = async () => {
+      await loadStatus(true);
+      const nu = state.status && state.status.nativeUpdate;
+      if (nu && !['checking', 'updating'].includes(nu.phase)) {
+        if (nu.phase === 'updated') Kit.toast('Updated to ' + nu.installed, { tone: 'ok' });
+        else if (nu.phase === 'failed') Kit.toast('The update didn’t finish', { tone: 'danger', detail: nu.message || '' });
+        else if (kind === 'check') Kit.toast(nu.phase === 'available' ? nu.latest + ' is available' : 'This server is up to date');
+        return;
+      }
+      if (now() < deadline) setTimeout(watch, 3000);
+    };
+    setTimeout(watch, 2000);
+  };
+
   const restartT3 = async () => {
     const ok = await Kit.confirm({
       title: 'Restart T3 Code?',
@@ -4039,6 +4123,8 @@
       loadStatus();
     },
     't3.restart': () => restartT3(),
+    'native.check': () => askNative('check'),
+    'native.update': () => askNative('update'),
     't3.check': () => checkRuntime(),
     't3.update': (a) => updateRuntime(a.channel || undefined),
     't3.channel': (a) => { if (a.channel !== state.status?.t3?.runtime?.channel) updateRuntime(a.channel); },

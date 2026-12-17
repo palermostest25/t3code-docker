@@ -60,6 +60,7 @@ import {
   checkReaches, clearSaved, parsePublicUrl, platformUrl, readSaved, resolvePublicUrl, writeSaved,
 } from "./public-url.mjs";
 import * as AutoUpdate from "./auto-update.mjs";
+import { createNativeUpdates, NATIVE_UPDATE_ROUTES } from "./native-update.mjs";
 import { createServicesAPI, SERVICE_ROUTES } from "./services.mjs";
 
 const run = promisify(execFile);
@@ -454,6 +455,8 @@ const authMethodOf = (facts) => {
 // starts the list again, which the page says ("since the setup service started").
 const EVENT_LIMIT = 20;
 const events = [];
+const nativeUpdates = createNativeUpdates();
+
 const recordEvent = (kind, text, detail = null) => {
   events.unshift({ at: Date.now(), kind, text, ...(detail ? { detail } : {}) });
   if (events.length > EVENT_LIMIT) events.length = EVENT_LIMIT;
@@ -998,6 +1001,9 @@ const status = async () => {
     },
     connect,
     setupPort: PORT,
+    // A native install (t3code-web): its release, and whether this page can
+    // ask root's updater for a check or an update. Null in a container.
+    nativeUpdate: await nativeUpdates.status(),
     // T3_SINGLE_PORT: both services behind one listener, this page under
     // `prefix` there. The page shows it beside the two ports it fronts.
     singlePort: SINGLE_PORT ? { port: SINGLE_PORT, prefix: SINGLE_PREFIX } : null,
@@ -2395,7 +2401,7 @@ const cancelLifecycle = (target, rawId) => {
 const PLUGIN_ROUTES = ["/context/plugins", "/context/plugins/read", "/context/plugins/source", "/context/plugins/plan", "/context/plugins/apply", "/context/plugins/job", "/context/plugins/discard"];
 const GLOBAL_PROMPT_ROUTES = ["/global-prompt"];
 const DEVBOX_ROUTES = ["/devboxes", "/devboxes/create", "/devboxes/update", "/devboxes/remove", "/devboxes/rotate-token", "/devboxes/test", "/devboxes/screenshot", "/devboxes/installer", "/devboxes/sync"];
-const ROUTES = [...PLUGIN_ROUTES, ...FILES_ROUTES, ...CREDENTIAL_ROUTES, ...GATEWAY_ROUTES, ...GLOBAL_PROMPT_ROUTES, ...DEVBOX_ROUTES, "/login", "/logout", "/hello", "/status", "/pair", "/revoke", "/devices/rename", "/ports",
+const ROUTES = [...PLUGIN_ROUTES, ...FILES_ROUTES, ...CREDENTIAL_ROUTES, ...GATEWAY_ROUTES, ...GLOBAL_PROMPT_ROUTES, ...DEVBOX_ROUTES, ...NATIVE_UPDATE_ROUTES, "/login", "/logout", "/hello", "/status", "/pair", "/revoke", "/devices/rename", "/ports",
   "/storage/versions/prune", "/storage/versions", "/storage/refresh", "/storage/clean/preview", "/storage/clean", "/storage/policy", "/storage",
   "/public-url/clear", "/public-url", "/setup-key/reveal", "/setup-key/replace", "/connect/unlink", "/connect/preferences", "/t3/restart",
   "/t3/updates/check", "/t3/update", "/ports/expose", "/ports/unexpose",
@@ -3442,6 +3448,13 @@ const server = createServer(async (req, res) => {
       const input = JSON.parse((await readBody(req)) || "{}");
       const answer = restartT3(input.why === "connect" ? "to turn T3 Connect on" : null);
       return sendJson(res, answer.http, answer.body);
+    }
+
+    if (req.method === "POST" && NATIVE_UPDATE_ROUTES.includes(route)) {
+      const kind = route === "/native/update" ? "update" : "check";
+      const result = await nativeUpdates.request(kind);
+      if (result.body.ok) recordEvent("native.update", kind === "update" ? "Asked for the newest T3 Code release" : "Checked for a new T3 Code release");
+      return sendJson(res, result.http, result.body);
     }
 
     if (req.method === "POST" && route === "/t3/updates/check") {
