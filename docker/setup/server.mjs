@@ -455,6 +455,7 @@ const authMethodOf = (facts) => {
 // starts the list again, which the page says ("since the setup service started").
 const EVENT_LIMIT = 20;
 const events = [];
+const NATIVE_INSTALL = process.env.T3_NATIVE === "1";
 const nativeUpdates = createNativeUpdates();
 // A native install checks for a new release on its own, for the update tag.
 nativeUpdates.startAutoCheck();
@@ -1025,9 +1026,11 @@ const status = async () => {
       agents: `${STATE_DIR}/agents`,
       pairTtl: process.env.T3_PAIR_TTL || "30d",
       // From the background storage check; null until its first pass lands.
-      volumeKind: disk.volumeKind,
-      stateKind: disk.stateKind,
-      workspaceKind: disk.workspaceKind,
+      // A native install keeps everything on the machine's own disk, where no
+      // container recreate can take it, so none of these are at risk there.
+      volumeKind: NATIVE_INSTALL ? "host" : disk.volumeKind,
+      stateKind: NATIVE_INSTALL ? "host" : disk.stateKind,
+      workspaceKind: NATIVE_INSTALL ? "host" : disk.workspaceKind,
       // The Docker volume behind each, when it is one: a name, or for an
       // anonymous volume the hash a command needs to copy it somewhere safer.
       volumeName: disk.volumeName ?? null,

@@ -1471,10 +1471,11 @@
   };
 
   // --------------------------------------------------------------- server --
-  const kindBadge = (kind) => kind === 'durable' ? html`<span class="tc-badge tc-badge--ok">Durable</span>`
+  const kindBadge = (kind) => kind === 'durable' || kind === 'host' ? html`<span class="tc-badge tc-badge--ok">Durable</span>`
     : kind === 'anonymous' ? html`<span class="tc-badge tc-badge--warn">Anonymous</span>`
       : kind === 'none' ? html`<span class="tc-badge tc-badge--warn">Not mounted</span>` : '';
-  const kindText = (kind, name) => kind === 'durable' ? (name ? html`Volume <span class="tc-nowrap">${name}</span>` : 'Kept when the container is recreated')
+  const kindText = (kind, name) => kind === 'host' ? 'On this machine’s disk · kept across restarts and updates'
+    : kind === 'durable' ? (name ? html`Volume <span class="tc-nowrap">${name}</span>` : 'Kept when the container is recreated')
     : kind === 'anonymous' ? 'Anonymous volume · a recreated container starts without it'
       : kind === 'none' ? 'Inside the container · lost when it is removed' : null;
 
