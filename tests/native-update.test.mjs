@@ -77,3 +77,27 @@ test('without the request folder the page says how to finish the setup', async (
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('it checks on its own when the last check is old, and leaves a recent one alone', async () => {
+  const dir = await fixture();
+  try {
+    const updates = createNativeUpdates({ env: { T3_NATIVE: '1', T3_NATIVE_UPDATE_DIR: dir } });
+    const at = Date.parse('2026-12-17T12:00:00Z');
+    const wait = () => new Promise(resolve => setTimeout(resolve, 60));
+    await fs.writeFile(path.join(dir, 'status.json'), JSON.stringify({ phase: 'current', checkedAt: '2026-12-17T11:00:00Z' }));
+    let stop = updates.startAutoCheck({ firstMs: 5, everyMs: 1000, now: () => at });
+    await wait(); stop();
+    await assert.rejects(fs.stat(path.join(dir, 'request', 'check')), 'an hour-old check is recent enough');
+    await fs.writeFile(path.join(dir, 'status.json'), JSON.stringify({ phase: 'current', checkedAt: '2026-12-17T06:00:00Z' }));
+    stop = updates.startAutoCheck({ firstMs: 5, everyMs: 1000, now: () => at });
+    await wait(); stop();
+    assert.ok(await fs.stat(path.join(dir, 'request', 'check')), 'a six-hour-old check is redone');
+    await fs.rm(path.join(dir, 'request', 'check'));
+    await fs.writeFile(path.join(dir, 'status.json'), JSON.stringify({ phase: 'updating' }));
+    stop = updates.startAutoCheck({ firstMs: 5, everyMs: 1000, now: () => at });
+    await wait(); stop();
+    await assert.rejects(fs.stat(path.join(dir, 'request', 'check')), 'never during an update');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

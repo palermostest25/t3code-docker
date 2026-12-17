@@ -456,6 +456,8 @@ const authMethodOf = (facts) => {
 const EVENT_LIMIT = 20;
 const events = [];
 const nativeUpdates = createNativeUpdates();
+// A native install checks for a new release on its own, for the update tag.
+nativeUpdates.startAutoCheck();
 
 const recordEvent = (kind, text, detail = null) => {
   events.unshift({ at: Date.now(), kind, text, ...(detail ? { detail } : {}) });

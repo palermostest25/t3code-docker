@@ -76,5 +76,28 @@ export function createNativeUpdates({ env = process.env, io = fsp } = {}) {
     return { http: 202, body: { ok: true, code: "requested", status: await status() } };
   };
 
-  return { enabled, status, request };
+  /**
+   * Keeps the newest release known, so the update tag can show it: every
+   * hour, asks for a check when the last one is older than maxAgeMs and
+   * nothing is under way. Returns a stop function.
+   */
+  const startAutoCheck = ({ everyMs = 60 * 60_000, maxAgeMs = 3 * 60 * 60_000, firstMs = 2 * 60_000, now = Date.now } = {}) => {
+    if (!enabled) return () => {};
+    const tick = async () => {
+      try {
+        const s = await status();
+        if (!s.canRequest || s.pending || s.phase === "checking" || s.phase === "updating") return;
+        const last = Date.parse(s.checkedAt || "");
+        if (Number.isFinite(last) && now() - last < maxAgeMs) return;
+        await request("check");
+      } catch {}
+    };
+    const first = setTimeout(tick, firstMs);
+    const timer = setInterval(tick, everyMs);
+    first.unref?.();
+    timer.unref?.();
+    return () => { clearTimeout(first); clearInterval(timer); };
+  };
+
+  return { enabled, status, request, startAutoCheck };
 }

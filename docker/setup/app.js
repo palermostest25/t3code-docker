@@ -1656,6 +1656,22 @@
     updated: 'Updated',
     failed: 'The last update didn’t finish',
   };
+  // The small tag under the server card (bottom left; beside the status on a
+  // phone): only when there is something to do or to watch.
+  const updateTag = (nu) => {
+    if (!nu) return '';
+    if (nu.phase === 'updating' || ui.nativeSubmitting === 'update') {
+      return html`<button class="tc-update-tag tc-update-tag--busy" type="button" data-cmd="native.open" title="${nu.message || 'Installing the newest release'}"><span class="tc-spinner" aria-hidden="true"></span>Updating</button>`;
+    }
+    if (nu.phase === 'failed') {
+      return html`<button class="tc-update-tag tc-update-tag--danger" type="button" data-cmd="native.open" title="${nu.message || 'The last update didn’t finish'}">${icon('circle-alert')}Update failed</button>`;
+    }
+    if (nu.latest && nu.installed && nu.latest !== nu.installed && nu.canRequest) {
+      return html`<button class="tc-update-tag" type="button" data-cmd="native.update" title="${'Install ' + nu.latest}">${icon('circle-arrow-up')}Update</button>`;
+    }
+    return '';
+  };
+
   const nativeCard = (s, n) => {
     const nu = s.nativeUpdate;
     if (!nu) return '';
@@ -2027,10 +2043,15 @@
     }
     const server = s.server || {};
     const image = s.image || {};
+    const nu = s.nativeUpdate;
+    const build = nu && nu.installed
+      ? html`<span class="tc-mono tc-truncate" title="${'T3 Code ' + (server.version || '') + ' · release ' + nu.installed}">${nu.installed}</span>`
+      : html`<span class="tc-mono tc-truncate" title="${['T3 Code ' + (server.version || ''), 'image ' + (M.imageLabel(image).full || 'unversioned')].join(' · ')}">${M.imageLabel(image).text || 'unversioned build'}</span>`;
+    const tag = updateTag(nu);
     patch($('server-card'), html`
-      <div class="tc-server-row">${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}<strong>${server.ok ? 'Running' : 'Not answering'}</strong></div>
-      <div class="tc-server-row"><span class="tc-mono tc-truncate" title="${['T3 Code ' + (server.version || ''), 'image ' + (M.imageLabel(image).full || 'unversioned')].join(' · ')}">${M.imageLabel(image).text || 'unversioned build'}</span></div>`);
-    patch($('phone-status'), html`${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}${server.ok ? 'Running' : 'Down'}`);
+      <div class="tc-server-row">${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}<strong>${server.ok ? 'Running' : 'Not answering'}</strong>${tag ? html`<span class="tc-spacer"></span>${tag}` : ''}</div>
+      <div class="tc-server-row">${build}</div>`);
+    patch($('phone-status'), html`${tag || ''}${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}${server.ok ? 'Running' : 'Down'}`);
     for (const link of document.querySelectorAll('[data-open-t3]')) if (link.getAttribute('href') !== t3Url()) link.setAttribute('href', t3Url());
     for (const link of document.querySelectorAll('[data-open-tab]')) if (link.getAttribute('href') !== BASE + '/' + location.hash) link.setAttribute('href', BASE + '/' + location.hash);
   };
@@ -4125,6 +4146,7 @@
     't3.restart': () => restartT3(),
     'native.check': () => askNative('check'),
     'native.update': () => askNative('update'),
+    'native.open': () => go('updates'),
     't3.check': () => checkRuntime(),
     't3.update': (a) => updateRuntime(a.channel || undefined),
     't3.channel': (a) => { if (a.channel !== state.status?.t3?.runtime?.channel) updateRuntime(a.channel); },
